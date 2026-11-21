@@ -1,0 +1,112 @@
+"""Regression tests for the Configurator build and packaging contracts."""
+import importlib.util
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+
+CONFIGURATOR_ROOT = Path(__file__).resolve().parents[2]
+REPOSITORY_ROOT = CONFIGURATOR_ROOT.parents[2]
+WORKFLOW = REPOSITORY_ROOT / '.github' / 'workflows' / 'configurator.yml'
+REQUIREMENTS = CONFIGURATOR_ROOT / 'requirements.txt'
+TAURI_CONFIG = CONFIGURATOR_ROOT / 'src-tauri' / 'tauri.conf.json'
+CARGO_TOML = CONFIGURATOR_ROOT / 'src-tauri' / 'Cargo.toml'
+MAIN_RS = CONFIGURATOR_ROOT / 'src-tauri' / 'src' / 'main.rs'
+JSON2XML = CONFIGURATOR_ROOT / 'src' / 'lib' / 'json2xml.js'
+GEN_DEB = REPOSITORY_ROOT / 'misc' / 'packaging' / 'gen_acrn_deb.py'
+
+
+class WorkflowPinTests(unittest.TestCase):
+    def test_every_action_is_pinned_to_a_commit(self):
+        uses = [line.strip() for line in WORKFLOW.read_text(encoding='utf-8').splitlines()
+                if line.strip().startswith('uses:')]
+        self.assertGreater(len(uses), 0)
+        for line in uses:
+            self.assertRegex(
+                line,
+                r'^uses:\s+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}(\s+#.*)?$',
+                f'Action is not pinned to a commit SHA: {line}',
+            )
+
+    def test_build_job_has_a_timeout(self):
+        self.assertIn('timeout-minutes:', WORKFLOW.read_text(encoding='utf-8'))
+
+    def test_workflow_runs_the_native_and_frontend_quality_gates(self):
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        for command in ['yarn lint', 'yarn typecheck',
+                        'cargo test --manifest-path src-tauri/Cargo.toml',
+                        'cargo fmt --manifest-path src-tauri/Cargo.toml --check',
+                        'cargo clippy --manifest-path src-tauri/Cargo.toml']:
+            self.assertIn(command, workflow,
+                          f'the workflow must run: {command}')
+
+    def test_linux_artifact_uploads_one_deb_glob(self):
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        deb_globs = [line.strip() for line in workflow.splitlines()
+                     if '*.deb' in line]
+        self.assertEqual(len(deb_globs), 1,
+                         f'expected exactly one .deb upload glob, found {deb_globs}')
+
+    def test_requirements_are_version_bounded(self):
+        for line in REQUIREMENTS.read_text(encoding='utf-8').splitlines():
+            if not line.strip():
+                continue
+            self.assertRegex(
+                line.strip(),
+                r'^[A-Za-z0-9_.-]+\s*(==|>=|<=|~=|!=|>|<)',
+                f'requirement has no version bound: {line}',
+            )
+
+    def test_missing_configurator_deb_fails_the_build(self):
+        source = GEN_DEB.read_text(encoding='utf-8')
+        marker = "No acrn-configurator deb found!"
+        index = source.index(marker)
+        tail = source[index:index + 200]
+        self.assertIn('sys.exit(1)', tail,
+                      'a missing Configurator .deb must exit non-zero')
+
+    def test_clean_removes_multiple_log_files(self):
+        spec = importlib.util.spec_from_file_location('gen_acrn_deb', GEN_DEB)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        command = ("bash -c \"find . -path ./configurator/third_party "
+                   "-prune -o -name '*.log' -exec rm -f {} +\"")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'first.log').write_text('first', encoding='utf-8')
+            (root / 'second.log').write_text('second', encoding='utf-8')
+            (root / 'keep.txt').write_text('keep', encoding='utf-8')
+            self.assertEqual(0, module.run_command(command, root))
+            self.assertFalse((root / 'first.log').exists())
+            self.assertFalse((root / 'second.log').exists())
+            self.assertTrue((root / 'keep.txt').exists())
+
+
+class NativeSurfaceTests(unittest.TestCase):
+    def test_content_security_policy_is_configured(self):
+        config = json.loads(TAURI_CONFIG.read_text(encoding='utf-8'))
+        security = config['app']['security']
+        self.assertTrue(security.get('csp'), 'the application CSP must be explicit')
+        self.assertIn("default-src 'self'", security['csp'])
+        self.assertIn('wasm-unsafe-eval', security['csp'])
+
+    def test_release_builds_do_not_force_devtools(self):
+        cargo = CARGO_TOML.read_text(encoding='utf-8')
+        self.assertNotRegex(cargo, r'tauri\s*=\s*\{[^}]*"devtools"',
+                            'the devtools feature must not be unconditional')
+
+    def test_removed_commands_are_not_registered(self):
+        main_rs = MAIN_RS.read_text(encoding='utf-8')
+        for command in ['acrn_remove_dir', 'acrn_is_file',
+                        'set_working_folder', 'write_board']:
+            self.assertNotIn(command, main_rs,
+                             f'{command} must not be part of the IPC surface')
+
+    def test_production_sources_have_no_debugger_statements(self):
+        self.assertNotIn('debugger;', JSON2XML.read_text(encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    unittest.main()

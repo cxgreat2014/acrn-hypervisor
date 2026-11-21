@@ -30,11 +30,7 @@ def run_command(cmd, path):
         stderr=sys.stderr,
         universal_newlines=True
     )
-    while True:
-        ret_code = cmd_proc.poll()
-        if ret_code is not None:
-            break
-    return ret_code
+    return cmd_proc.wait()
 
 
 def add_cmd_list(cmd_list, cmd_str, dir_str):
@@ -234,7 +230,7 @@ def create_configurator_deb(version, build_dir):
     orig_deb_name = [x for x in os.listdir(deb_dir) if x.endswith('.deb')]
     if not orig_deb_name:
         print('ERROR! No acrn-configurator deb found!')
-        return
+        sys.exit(1)
     orig_deb_name = orig_deb_name[0]
     dist_deb_name = 'acrn-configurator-{ver}.deb'.format(ver=version)
     with open(deb_dir / orig_deb_name, 'rb') as src:
@@ -253,7 +249,7 @@ def clean_configurator_deb(version, build_dir):
     engine_path = configurator_path / 'engine' / 'python'
 
     # Remove generated outputs without deleting vendored third_party sources.
-    add_cmd_list(cmd_list, 'bash -c "find . -path ./configurator/third_party -prune -o -name "*.log" -delete"', config_tools_path)
+    add_cmd_list(cmd_list, "bash -c \"find . -path ./configurator/third_party -prune -o -name '*.log' -exec rm -f {} +\"", config_tools_path)
     add_cmd_list(cmd_list, "bash -c \"find . -path ./configurator/third_party -prune -o \\( -type d -name '__pycache__' -o -type d -path '*/src-tauri/gen' \\) -prune -exec rm -rf {} +\"", config_tools_path)
     add_cmd_list(cmd_list, 'bash -c "rm -rf dist build acrn_config_tools.egg-info"', config_tools_path)
     add_cmd_list(cmd_list, 'bash -c "rm -rf dist build src/acrn_configurator_engine.egg-info"', engine_path)

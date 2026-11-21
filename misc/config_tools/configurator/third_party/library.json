@@ -49,7 +49,8 @@
         {
           "type": "download",
           "from": "https://github.com/pyodide/pyodide/releases/download/0.20.0/pyodide-build-0.20.0.tar.bz2",
-          "to": "pyodide-build-0.20.0.tar.bz2"
+          "to": "pyodide-build-0.20.0.tar.bz2",
+          "sha256": "28ca40128f6e91cb41cef5e5fddc9c701c450a7fc949724b4bcf29d597580988"
         },
         {
           "type": "extract",
@@ -87,7 +88,8 @@
         {
           "type": "download",
           "from": "https://files.pythonhosted.org/packages/28/fd/30d5c1d3ac29ce229f6bdc40bbc20b28f716e8b363140c26eff19122d8a5/xmltodict-0.12.0-py2.py3-none-any.whl",
-          "to": "xmltodict-0.12.0-py2.py3-none-any.whl"
+          "to": "xmltodict-0.12.0-py2.py3-none-any.whl",
+          "sha256": "8bbcb45cc982f48b2ca8fe7e7827c5d792f217ecf1792626f808bf41c3b86051"
         }
       ]
     },
@@ -104,7 +106,8 @@
         {
           "type": "download",
           "from": "https://files.pythonhosted.org/packages/db/39/42134fabe580e6c7da7f65e94bd3a41aa6263d887e43214a0f8a5306e701/elementpath-2.5.0-py3-none-any.whl",
-          "to": "elementpath-2.5.0-py3-none-any.whl"
+          "to": "elementpath-2.5.0-py3-none-any.whl",
+          "sha256": "2a432775e37a19e4362443078130a7dbfc457d7d093cd421c03958d9034cc08b"
         }
       ]
     },
@@ -121,7 +124,8 @@
         {
           "type": "download",
           "from": "https://files.pythonhosted.org/packages/25/65/fda28ac5228759d203cc2bac85337b4449a235b1b12b9a3fd6cd4dc7a892/xmlschema-1.9.2-py3-none-any.whl",
-          "to": "xmlschema-1.9.2-py3-none-any.whl"
+          "to": "xmlschema-1.9.2-py3-none-any.whl",
+          "sha256": "a7ba52b774a87b59c6428cd9e3601210cbb226552208015bd40800698a6500ad"
         }
       ]
     },
@@ -138,7 +142,8 @@
         {
           "type": "download",
           "from": "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl",
-          "to": "defusedxml-0.7.1-py2.py3-none-any.whl"
+          "to": "defusedxml-0.7.1-py2.py3-none-any.whl",
+          "sha256": "a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61"
         }
       ]
     }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install and clean the Configurator's generated third-party assets."""
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -22,6 +23,15 @@ def resolve_path(root, path):
     return path if path.is_absolute() else Path(root) / path
 
 
+def sha256_file(path):
+    """Return the hexadecimal SHA-256 digest of a file."""
+    digest = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def check(library_info, operation, project_root, config_root):
     destination_root = Path(project_root) / 'public' / 'third-party'
     if operation == 'install':
@@ -40,12 +50,18 @@ def check(library_info, operation, project_root, config_root):
             if operation == 'check':
                 print(f'{library_name}: {check_result}')
             elif operation == 'install' and not check_result:
-                install(
-                    library_name,
-                    library['install'],
-                    config_root=config_root,
-                    destination_root=destination_root,
-                )
+                try:
+                    install(
+                        library_name,
+                        library['install'],
+                        config_root=config_root,
+                        destination_root=destination_root,
+                    )
+                except Exception:
+                    # A partial install must not leave behind the sentinel that
+                    # makes the next run believe the library is complete.
+                    clean(library_name, library['clean'], destination_root=destination_root)
+                    raise
             elif operation == 'clean' and check_result:
                 clean(library_name, library['clean'], destination_root=destination_root)
 
@@ -62,11 +78,17 @@ def install(library_name, library_install, config_root, destination_root):
         elif step_type == 'download':
             download_from = step['from']
             download_to = resolve_path(destination_root, step['to'])
+            expected_sha256 = step.get('sha256')
+            if not expected_sha256:
+                raise RuntimeError(f'download: {download_from} has no sha256 digest')
 
             temporary_path = None
             try:
                 with requests.get(download_from, stream=True, timeout=(10, 30)) as r:
                     r.raise_for_status()
+                    # Decode transport encoding before writing, otherwise a
+                    # gzip-encoded response is stored as compressed bytes.
+                    r.raw.decode_content = True
                     content_length = r.headers.get('Content-Length')
                     total_length = int(content_length) if content_length is not None else None
                     destination_dir = os.path.dirname(os.path.abspath(download_to))
@@ -75,6 +97,11 @@ def install(library_name, library_install, config_root, destination_root):
                         temporary_path = output.name
                         with tqdm.wrapattr(r.raw, 'read', total=total_length, desc='') as raw:
                             shutil.copyfileobj(raw, output)
+                actual_sha256 = sha256_file(temporary_path)
+                if actual_sha256 != expected_sha256.lower():
+                    raise RuntimeError(
+                        f'download: {download_from} checksum mismatch: '
+                        f'expected {expected_sha256}, got {actual_sha256}')
                 os.replace(temporary_path, download_to)
             except Exception:
                 if temporary_path is not None and os.path.isfile(temporary_path):
@@ -106,7 +133,14 @@ def install(library_name, library_install, config_root, destination_root):
                             if not is_within_directory(path, link_path):
                                 raise Exception('Attempted Link Traversal in Tar File')
 
-                    tar.extractall(path, members, numeric_owner=numeric_owner)
+                    extract_options = {'numeric_owner': numeric_owner}
+                    if hasattr(tarfile, 'data_filter'):
+                        # Reject device nodes, absolute paths, and links that
+                        # escape the extraction root in addition to the checks
+                        # above.
+                        extract_options['filter'] = 'data'
+                    tar.extractall(
+                        path, members, **extract_options)
 
                 safe_extract(
                     tar,
@@ -127,6 +161,9 @@ def install(library_name, library_install, config_root, destination_root):
                 file_content = source.read()
             replace_old = step['old']
             replace_new = step['new']
+            if replace_old not in file_content:
+                raise RuntimeError(
+                    f'replaceText: {replace_old!r} not found in {filename}')
             file_content = file_content.replace(replace_old, replace_new)
             with open(filename, 'w', encoding='utf-8') as destination:
                 destination.write(file_content)
@@ -145,6 +182,8 @@ def clean(library_name, library_clean, destination_root):
             os.remove(clean_path)
         elif os.path.isdir(clean_path):
             shutil.rmtree(clean_path)
+        else:
+            continue
         print(f'remove: {clean_path} success')
     print(f'Clean: {library_name} success')
 

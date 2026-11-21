@@ -1,5 +1,7 @@
+import hashlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import tarfile
@@ -12,6 +14,9 @@ MANAGER_PATH = Path(__file__).resolve().parents[2] / 'scripts' / 'third_party_ma
 SPEC = importlib.util.spec_from_file_location('configurator_third_party_manager', MANAGER_PATH)
 manager = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(manager)
+
+WHEEL_CONTENT = b'wheel contents'
+WHEEL_SHA256 = hashlib.sha256(WHEEL_CONTENT).hexdigest()
 
 
 class FakeResponse:
@@ -57,12 +62,12 @@ class ManagerTestCase(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(arbitrary_cwd)
 
-    def install_library(self, steps):
+    def install_library(self, steps, clean=()):
         library_info = {
             'library': [{
                 'name': 'test-library',
                 'check': {'type': 'file', 'path': '.installed'},
-                'clean': [],
+                'clean': list(clean),
                 'install': steps,
             }],
         }
@@ -87,6 +92,7 @@ class ManagerDownloadTests(ManagerTestCase):
                 'type': 'download',
                 'from': 'https://example.invalid/library.whl',
                 'to': 'library.whl',
+                'sha256': WHEEL_SHA256,
             }]
         with mock.patch.object(manager.requests, 'get', return_value=response) as request:
             self.install_library(steps)
@@ -96,7 +102,8 @@ class ManagerDownloadTests(ManagerTestCase):
     def test_download_without_content_length_succeeds(self):
         local_source = self.config_root / 'local.whl'
         local_source.write_bytes(b'local wheel')
-        self.install_download(FakeResponse(body=b'wheel contents'), steps=[
+        raw = io.BytesIO(WHEEL_CONTENT)
+        self.install_download(FakeResponse(raw=raw), steps=[
             {
                 'type': 'copy',
                 'from': 'local.whl',
@@ -106,11 +113,13 @@ class ManagerDownloadTests(ManagerTestCase):
                 'type': 'download',
                 'from': 'https://example.invalid/library.whl',
                 'to': 'library.whl',
+                'sha256': WHEEL_SHA256,
             },
         ])
 
-        self.assertEqual(self.destination.read_bytes(), b'wheel contents')
+        self.assertEqual(self.destination.read_bytes(), WHEEL_CONTENT)
         self.assertEqual((self.destination_root / 'copied.whl').read_bytes(), b'local wheel')
+        self.assertTrue(raw.decode_content)
 
     def test_http_error_preserves_existing_library(self):
         self.destination_root.mkdir(parents=True)
@@ -122,12 +131,88 @@ class ManagerDownloadTests(ManagerTestCase):
         self.assertEqual(self.destination.read_bytes(), b'known good')
         self.assertEqual(os.listdir(self.destination_root), ['library.whl'])
 
-    def test_interrupted_download_does_not_publish_partial_file(self):
-        with self.assertRaisesRegex(OSError, 'connection interrupted'):
-            self.install_download(FakeResponse(raw=BrokenStream()))
+    def test_checksum_mismatch_preserves_existing_library(self):
+        self.destination_root.mkdir(parents=True)
+        self.destination.write_bytes(b'known good')
+
+        with self.assertRaisesRegex(RuntimeError, 'checksum mismatch'):
+            self.install_download(FakeResponse(body=b'tampered contents'))
+
+        self.assertEqual(self.destination.read_bytes(), b'known good')
+        self.assertEqual(os.listdir(self.destination_root), ['library.whl'])
+
+    def test_download_requires_sha256_digest(self):
+        with self.assertRaisesRegex(RuntimeError, 'no sha256 digest'):
+            self.install_download(FakeResponse(body=WHEEL_CONTENT), steps=[{
+                'type': 'download',
+                'from': 'https://example.invalid/library.whl',
+                'to': 'library.whl',
+            }])
 
         self.assertFalse(self.destination.exists())
         self.assertEqual(os.listdir(self.destination_root), [])
+
+    def test_interrupted_download_does_not_publish_partial_file(self):
+        with self.assertRaisesRegex(OSError, 'connection interrupted'):
+            self.install_download(FakeResponse(raw=BrokenStream()), steps=[{
+                'type': 'download',
+                'from': 'https://example.invalid/library.whl',
+                'to': 'library.whl',
+                'sha256': WHEEL_SHA256,
+            }])
+
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(os.listdir(self.destination_root), [])
+
+
+class ManagerTransactionTests(ManagerTestCase):
+    def test_replace_text_without_the_expected_text_fails_and_cleans_up(self):
+        source = self.config_root / 'payload.txt'
+        source.write_text('actual text', encoding='utf-8')
+
+        with self.assertRaisesRegex(RuntimeError, 'not found'):
+            self.install_library([
+                {'type': 'copy', 'from': 'payload.txt', 'to': '.installed'},
+                {'type': 'replaceText', 'file': '.installed',
+                 'old': 'expected text', 'new': 'replacement'},
+            ], clean=['.installed'])
+
+        self.assertFalse((self.destination_root / '.installed').exists())
+        self.assertEqual(source.read_text(encoding='utf-8'), 'actual text')
+
+    def test_replace_text_applies_the_expected_substitution(self):
+        source = self.config_root / 'payload.txt'
+        source.write_text('yield import(url)', encoding='utf-8')
+
+        self.install_library([
+            {'type': 'copy', 'from': 'payload.txt', 'to': '.installed'},
+            {'type': 'replaceText', 'file': '.installed',
+             'old': 'yield import(url)', 'new': 'yield import(/* @vite-ignore */url)'},
+        ])
+
+        self.assertEqual(
+            (self.destination_root / '.installed').read_text(encoding='utf-8'),
+            'yield import(/* @vite-ignore */url)',
+        )
+
+
+class LibraryManifestTests(unittest.TestCase):
+    def test_every_download_has_a_sha256_digest(self):
+        manifest_path = Path(__file__).resolve().parents[2] / 'third_party' / 'library.json'
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        downloads = [
+            step
+            for library in manifest['library']
+            for step in library['install']
+            if step['type'] == 'download'
+        ]
+        self.assertGreater(len(downloads), 0)
+        for step in downloads:
+            self.assertRegex(
+                step.get('sha256', ''),
+                r'^[0-9a-f]{64}$',
+                f'{step["from"]} must declare a SHA-256 digest',
+            )
 
 
 class ManagerExtractTests(ManagerTestCase):

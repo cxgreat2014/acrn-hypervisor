@@ -28,6 +28,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -44,20 +45,20 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The frontend and Debian packaging derive versions from git describe.
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
           cache: yarn
           cache-dependency-path: misc/config_tools/configurator/yarn.lock
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
           cache: pip
@@ -66,10 +67,10 @@ jobs:
             misc/config_tools/configurator/engine/python/pyproject.toml
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.90.0
-          components: rustfmt
+          components: rustfmt, clippy
 
       - name: Install Linux build dependencies
         if: matrix.platform == 'linux'
@@ -121,6 +122,19 @@ jobs:
         shell: bash
         run: yarn test
 
+      - name: Lint and typecheck the frontend
+        shell: bash
+        run: |
+          yarn lint
+          yarn typecheck
+
+      - name: Run Rust tests, formatting, and lint checks
+        shell: bash
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+
       - name: Run engine Python tests
         shell: bash
         run: python -m unittest discover -s engine/python/tests -p "test_*.py"
@@ -155,20 +169,19 @@ jobs:
 
       - name: Upload Linux packages
         if: matrix.platform == 'linux'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: configurator-linux
           if-no-files-found: error
           retention-days: 30
           path: |
             build/acrn-configurator-*.deb
-            misc/config_tools/configurator/src-tauri/target/release/bundle/deb/*.deb
             misc/config_tools/configurator/src-tauri/target/release/bundle/rpm/*.rpm
             misc/config_tools/configurator/src-tauri/target/release/bundle/appimage/*.AppImage
 
       - name: Upload Windows installers
         if: matrix.platform == 'windows'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: configurator-windows
           if-no-files-found: error
