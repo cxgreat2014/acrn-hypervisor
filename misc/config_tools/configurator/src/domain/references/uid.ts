@@ -105,12 +105,16 @@ export function syncVmReferences(doc: ScenarioDoc, alias?: { name: string; uid: 
   for (const rule of VM_NAME_REFERENCES) {
     forEachReferenceEntry(doc, rule, (entry, nameKey) => {
       const currentName = entry[nameKey]
+      const named = byName.get(String(currentName))
       let uid = entry[VM_UID_KEY]
       if (alias && alias.name && currentName === alias.name) {
         uid = alias.uid
+      } else if (named) {
+        // A reference widget stores the newly chosen name. If the object still
+        // carries an older uid, the name is the newer user intent.
+        uid = named.uid
       }
       if (!Number.isInteger(uid) || !byUid.has(uid)) {
-        const named = byName.get(String(currentName))
         uid = named?.uid
       }
       if (Number.isInteger(uid) && byUid.has(uid)) {

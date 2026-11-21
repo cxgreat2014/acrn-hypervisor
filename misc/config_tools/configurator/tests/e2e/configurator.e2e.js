@@ -2253,6 +2253,13 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             await waitUntil(async () => (await currentScenarioData(driver)).hv.vuart_connections
                 .vuart_connection[0].endpoint[1].vm_name === 'E2E_PRE_RT', {
                 message: 'the vUART endpoint rename propagation'
+            }).catch(async error => {
+                const scenario = await currentScenarioData(driver)
+                console.error(`vUART rename state: ${JSON.stringify({
+                    vms: scenario.vm.map(vm => ({name: vm.name, uid: vm.uid})),
+                    endpoints: scenario.hv.vuart_connections?.vuart_connection?.[0]?.endpoint,
+                })}`)
+                throw error
             })
 
             const result = await saveScenario(driver)
