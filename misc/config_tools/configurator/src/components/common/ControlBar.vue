@@ -9,8 +9,8 @@
            class="d-inline-block align-self-center mx-3">
         <text class="d-inline align-bottom logo-text" data-tauri-drag-region="true">Configurator</text>
       </span>
-      <div class="controlButtons d-flex justify-content-between align-items-center" data-tauri-drag-region="true">
-        <Icon @click="openDevtools" size="20px" color="white">
+      <div class="controlButtons d-flex justify-content-between align-items-center">
+        <Icon v-if="supportsDevtools" @click="openDevtools" size="20px" color="white">
           <Cog/>
         </Icon>
         <Icon @click="minus" size="20px" color="white">
@@ -35,6 +35,13 @@ import {Minus, WindowMaximizeRegular, Times, Cog} from '@vicons/fa'
 export default {
   name: "ControlBar",
   components: {Icon, Minus, WindowMaximizeRegular, Times, Cog},
+  computed: {
+    supportsDevtools() {
+      // Release packages must not expose the Web Inspector; keep the developer
+      // tools button in debug builds only.
+      return Boolean(this.$platform?.supportsDevtools)
+    }
+  },
   methods: {
     minus() {
       this.$platform.window.minimize()
@@ -83,6 +90,15 @@ export default {
   margin-right: 30px;
   width: 9rem;
   filter: drop-shadow(3px 3px 2px rgb(0 0 0 / 0.4));
+  /* WebView2 treats the drag-region subtree as a non-client caption area, so
+     the window controls and their children must explicitly opt out. */
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.controlButtons * {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 

@@ -192,6 +192,7 @@ export function createWebMockPlatform(initialState: WebMockInitialState = {}): P
         history: new WebMockHistory(initialState.history),
         window: new WebMockWindow(),
         getHome: async () => initialState.home ?? DEFAULT_HOME,
+        supportsDevtools: false,
     };
 }
 

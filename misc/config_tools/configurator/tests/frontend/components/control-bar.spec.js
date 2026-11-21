@@ -6,6 +6,7 @@ let platform
 
 function createFakePlatform() {
     return {
+        supportsDevtools: true,
         window: {
             minimize: vi.fn(),
             toggleMaximize: vi.fn(),
@@ -48,5 +49,21 @@ describe('window control bar', () => {
         wrapper.vm.openDevtools()
 
         expect(platform.window.openDevtools).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the window controls outside the native drag region', () => {
+        const wrapper = mountControlBar()
+        const controls = wrapper.find('.controlButtons')
+
+        expect(controls.attributes('data-tauri-drag-region')).toBeUndefined()
+        expect(controls.element.children).toHaveLength(4)
+    })
+
+    it('hides developer tools in builds without devtools support', () => {
+        platform.supportsDevtools = false
+        const wrapper = mountControlBar()
+
+        expect(wrapper.find('.controlButtons').element.children).toHaveLength(3)
+        expect(wrapper.find('.controlButtons').text()).not.toContain('Cog')
     })
 })

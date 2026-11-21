@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::io::prelude::*;
 use std::path::Path;
@@ -58,7 +58,13 @@ pub fn write_file(path: &Path, content: &str) -> CommandResult<()> {
     ));
 
     let result = (|| {
-        let mut file = File::create(&temporary_path).map_err(|e| e.to_string())?;
+        // create_new refuses to follow a pre-existing symlink or reuse another
+        // writer's temporary file in a shared working folder.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary_path)
+            .map_err(|e| e.to_string())?;
         file.write_all(content.as_bytes())
             .map_err(|e| e.to_string())?;
         match fs::metadata(path) {

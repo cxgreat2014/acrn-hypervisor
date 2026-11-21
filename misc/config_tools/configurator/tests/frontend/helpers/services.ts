@@ -47,6 +47,7 @@ export function createFakePlatform(overrides: Partial<PlatformPorts> = {}): Plat
             openDevtools: vi.fn(() => Promise.resolve()),
         },
         getHome: vi.fn(() => Promise.resolve('/home/test')),
+        supportsDevtools: true,
         ...overrides,
     }
 }

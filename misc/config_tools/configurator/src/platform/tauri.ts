@@ -92,5 +92,7 @@ export function createTauriPlatform(): PlatformPorts {
         history: new TauriHistory(),
         window: new TauriWindow(),
         getHome: () => invoke<string>('get_home'),
+        // The Rust side only compiles the devtools command in debug builds.
+        supportsDevtools: import.meta.env.DEV,
     };
 }

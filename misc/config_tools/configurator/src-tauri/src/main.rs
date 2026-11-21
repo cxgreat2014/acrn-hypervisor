@@ -9,23 +9,40 @@ mod error;
 mod fsutil;
 mod state;
 
+struct StderrLogger;
+
+impl log::Log for StderrLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Info
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("[{}] {}", record.level(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static LOGGER: StderrLogger = StderrLogger;
+
 fn main() {
+    // Without a logger the damaged-config diagnostics in config.rs are lost.
+    let _ = log::set_logger(&LOGGER).map(|()| log::set_max_level(log::LevelFilter::Info));
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state::AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::history::get_history,
             commands::history::add_history,
-            commands::workspace::set_working_folder,
-            commands::workspace::write_board,
             commands::history::force_reset,
             commands::workspace::get_home,
             commands::fs::acrn_read,
             commands::fs::acrn_write,
-            commands::fs::acrn_is_file,
             commands::fs::acrn_read_dir,
             commands::fs::acrn_create_dir,
-            commands::fs::acrn_remove_dir,
             commands::fs::acrn_remove_file,
             commands::workspace::open_devtools
         ])

@@ -42,6 +42,8 @@ export interface PlatformPorts {
     history: HistoryPort;
     window: WindowPort;
     getHome(): Promise<string>;
+    /** True when developer tools are compiled into this build. */
+    supportsDevtools: boolean;
 }
 
 export interface WebMockInitialState {

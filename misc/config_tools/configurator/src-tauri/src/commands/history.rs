@@ -69,7 +69,6 @@ mod tests {
 
     use super::*;
     use crate::config::UserConfig;
-    use crate::state::Workspace;
 
     static TEST_DIRECTORY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -94,7 +93,6 @@ mod tests {
         fs::write(&config_path, "{}").unwrap();
         let state = Arc::new(AppState {
             config: Mutex::new(UserConfig::init(config_path)),
-            workspace: Mutex::new(Workspace::default()),
         });
 
         let handles: Vec<_> = (0..THREADS)

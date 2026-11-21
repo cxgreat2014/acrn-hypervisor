@@ -1,26 +1,4 @@
-use std::path::PathBuf;
-
-use tauri::{State, WebviewWindow};
-
-use crate::error::CommandResult;
-use crate::state::AppState;
-
-#[tauri::command]
-pub fn set_working_folder(working_folder: String, state: State<'_, AppState>) -> CommandResult<()> {
-    let mut workspace = state.workspace.lock().map_err(|e| e.to_string())?;
-    workspace.working_folder = PathBuf::from(working_folder);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn write_board(
-    board_name: String,
-    contents: String,
-    state: State<'_, AppState>,
-) -> CommandResult<()> {
-    let workspace = state.workspace.lock().map_err(|e| e.to_string())?;
-    workspace.write_board(&board_name, &contents)
-}
+use tauri::WebviewWindow;
 
 #[tauri::command]
 pub fn get_home() -> Result<String, ()> {
@@ -32,5 +10,11 @@ pub fn get_home() -> Result<String, ()> {
 
 #[tauri::command]
 pub fn open_devtools(window: WebviewWindow) {
-    window.open_devtools()
+    // Web Inspector is only compiled into debug builds. Keep the IPC command
+    // registered in release so the frontend contract stays stable, but make it
+    // a no-op instead of exposing a production debugging surface.
+    #[cfg(debug_assertions)]
+    window.open_devtools();
+    #[cfg(not(debug_assertions))]
+    let _ = window;
 }

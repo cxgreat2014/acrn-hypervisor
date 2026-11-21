@@ -20,13 +20,6 @@ pub fn acrn_write(file_path: &str, contents: &str) -> CommandResult<()> {
 }
 
 #[tauri::command]
-pub fn acrn_is_file(path: &str) -> bool {
-    fs::metadata(path)
-        .map(|metadata| metadata.is_file())
-        .unwrap_or(false)
-}
-
-#[tauri::command]
 pub fn acrn_create_dir(path: &str, recursive: bool) -> CommandResult<()> {
     if recursive {
         fs::create_dir_all(path).map_err(|e| e.to_string())
@@ -38,11 +31,6 @@ pub fn acrn_create_dir(path: &str, recursive: bool) -> CommandResult<()> {
 #[tauri::command]
 pub fn acrn_read_dir(path: &str, recursive: bool) -> CommandResult<Vec<DirEntry>> {
     fsutil::read_dir(path, recursive).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn acrn_remove_dir(path: &str) -> CommandResult<()> {
-    fs::remove_dir_all(path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
