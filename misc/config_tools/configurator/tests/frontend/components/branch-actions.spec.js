@@ -160,6 +160,84 @@ describe('Board picker flows', () => {
         expect(context.getBoardHistory).toHaveBeenCalled()
     })
 
+    it('auto-loads the board when history writes fail', async () => {
+        const importBoard = vi.fn(() => Promise.resolve())
+        const getBoardHistory = vi.fn(() => Promise.resolve())
+        const context = {
+            getExistBoardPath: () => Promise.resolve('/work/board.xml'),
+            workspaceStore: {addHistory: () => Promise.reject('damaged config')},
+            getBoardHistory,
+            importBoard
+        }
+
+        Board.mounted.call(context)
+        await flushPromises()
+
+        expect(getBoardHistory).toHaveBeenCalled()
+        expect(importBoard).toHaveBeenCalled()
+    })
+
+    it('keeps a browsed board usable when history writes fail', async () => {
+        const context = {
+            importing: false,
+            openBoardFileSelectDialog: () => Promise.resolve('/work/board.xml'),
+            workspaceStore: {addHistory: () => Promise.reject('damaged config')},
+            getBoardHistory: vi.fn(() => Promise.resolve()),
+            currentSelectedBoard: ''
+        }
+
+        await Board.methods.browseForFile.call(context)
+
+        expect(context.getBoardHistory).toHaveBeenCalled()
+        expect(context.currentSelectedBoard).toBe('/work/board.xml')
+    })
+
+    it('joins the imported Board name against the working folder', async () => {
+        const writeTextAtomic = vi.fn(() => Promise.resolve())
+        const boardInfo = {name: 'new.board.xml', content: 'new board'}
+        const scenarioJSONSchema = {type: 'object'}
+        const context = {
+            importing: false,
+            currentSelectedBoard: '/external/old.board.xml',
+            newFilePath: '',
+            WorkingFolder: '/work',
+            scenarioStore: {
+                loadBoardFromFile: vi.fn(() => Promise.resolve({
+                    scenarioJSONSchema,
+                    boardInfo
+                }))
+            },
+            $platform: {
+                fs: {
+                    join: (parent, child) => `${parent}/${child}`,
+                    writeTextAtomic,
+                    removeFile: vi.fn(() => Promise.resolve())
+                }
+            },
+            workspaceStore: {addHistory: vi.fn(() => Promise.resolve())},
+            getBoardHistory: vi.fn(() => Promise.resolve()),
+            $emit: vi.fn()
+        }
+
+        await Board.methods.importBoard.call(context)
+
+        expect(writeTextAtomic).toHaveBeenCalledWith('/work/new.board.xml', 'new board')
+        expect(context.$emit).toHaveBeenCalledWith('boardUpdate', boardInfo, scenarioJSONSchema)
+    })
+
+    it('ignores backups that only contain .board.xml in the middle', async () => {
+        const context = {
+            WorkingFolder: '/work/',
+            $platform: {fs: {list: () => Promise.resolve([
+                {path: '/work/backup.board.xml.bak'},
+                {path: '/work/real.board.xml'}
+            ])}}
+        }
+
+        await expect(Board.methods.getExistBoardPath.call(context))
+            .resolves.toBe('/work/real.board.xml')
+    })
+
     it('reports a folder with no board file and accepts empty history', async () => {
         const context = {
             WorkingFolder: '/work/',
@@ -525,6 +603,40 @@ describe('scenario template branches', () => {
         expect(context.getScenarioHistory).toHaveBeenCalled()
     })
 
+    it('auto-loads the Scenario when history writes fail', async () => {
+        const loadScenario = vi.fn()
+        const context = {
+            scenario: {},
+            getExistScenarioPath: () => Promise.resolve('/work/scenario.xml'),
+            workspaceStore: {
+                addHistory: () => Promise.reject('damaged config'),
+                loadHistory: vi.fn(() => Promise.resolve([]))
+            },
+            getScenarioHistory: vi.fn(() => Promise.resolve()),
+            loadScenario
+        }
+
+        Scenario.mounted.call(context)
+        await flushPromises()
+
+        expect(context.getScenarioHistory).toHaveBeenCalled()
+        expect(loadScenario).toHaveBeenCalledWith(true)
+    })
+
+    it('keeps a browsed Scenario usable when history writes fail', async () => {
+        const context = {
+            $platform: {dialog: {open: () => Promise.resolve('/external/scenario.xml')}},
+            workspaceStore: {addHistory: () => Promise.reject('damaged config')},
+            getScenarioHistory: vi.fn(() => Promise.resolve()),
+            currentSelectedScenario: ''
+        }
+
+        await Scenario.methods.openScenarioFileSelectDialog.call(context)
+
+        expect(context.getScenarioHistory).toHaveBeenCalled()
+        expect(context.currentSelectedScenario).toBe('/external/scenario.xml')
+    })
+
     it('skips auto-loading when no Scenario exists in the folder or one is already open', async () => {
         const loadScenario = vi.fn()
         const mounted = Scenario.mounted
@@ -580,6 +692,22 @@ describe('welcome folder branches', () => {
         expect(nextPage).toHaveBeenCalledWith('/work/')
     })
 
+    it('cleans Windows folders whose paths use forward slashes', async () => {
+        const removeFile = vi.fn(() => Promise.resolve())
+        const context = {
+            workspaceStore: {pathSeparator: '\\'},
+            $platform: {fs: {removeFile}}
+        }
+
+        await NewConfiguration.methods.cleanOldFiles.call(context, [
+            {path: 'C:/work/scenario.xml'},
+            {path: 'C:/work/notes.txt'}
+        ])
+
+        expect(removeFile).toHaveBeenCalledTimes(1)
+        expect(removeFile).toHaveBeenCalledWith('C:/work/scenario.xml')
+    })
+
     it('ignores a cancelled folder picker', async () => {
         const context = {
             WorkingFolder: 'unchanged',
@@ -611,5 +739,22 @@ describe('welcome folder branches', () => {
         await flushPromises()
         expect(context.workspaceStore.addHistory).not.toHaveBeenCalled()
         expect(context.getHistory).toHaveBeenCalled()
+    })
+
+    it('keeps an existing folder selectable when history writes fail', async () => {
+        const context = {
+            currentSelected: '',
+            workspaceStore: {
+                pathSeparator: '/',
+                addHistory: vi.fn(() => Promise.reject('damaged config'))
+            },
+            $platform: {dialog: {open: () => Promise.resolve('/work')}},
+            getHistory: vi.fn(() => Promise.resolve())
+        }
+
+        await UseExisting.methods.openFolder.call(context)
+
+        expect(context.getHistory).toHaveBeenCalled()
+        expect(context.currentSelected).toBe('/work/')
     })
 })

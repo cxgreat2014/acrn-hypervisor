@@ -92,16 +92,18 @@ export default {
   mounted() {
     //get init board if it exist, add to history
     this.getExistBoardPath()
-        .then((filePath) => {
+        .then(async (filePath) => {
           if (filePath.length > 0) {
             console.log("add exist board to history!")
-            this.workspaceStore.addHistory('Board', filePath)
-                .then(() => {
-                  this.getBoardHistory()
-                      .then(() => {
-                        this.importBoard()
-                      })
-                })
+            try {
+              await this.workspaceStore.addHistory('Board', filePath)
+            } catch (historyError) {
+              // A damaged config.json disables history writes. Auto-load must
+              // still work with the history already held in memory.
+              console.warn(`Board path could not be saved to history: ${historyError}`)
+            }
+            await this.getBoardHistory()
+            await this.importBoard()
           }
         })
     this.getBoardHistory()
@@ -155,7 +157,7 @@ export default {
           return
         }
         const {scenarioJSONSchema, boardInfo} = result
-        const boardFileNewPath = this.WorkingFolder + boardInfo.name
+        const boardFileNewPath = this.$platform.fs.join(this.WorkingFolder, boardInfo.name)
         const oldBoardPath = this.currentSelectedBoard
 
         await this.$platform.fs.writeTextAtomic(boardFileNewPath, boardInfo.content)
@@ -220,7 +222,7 @@ export default {
           .then((res) => {
             let boardPath = ''
             res.map((filepath) => {
-              if (filepath.path.search('\\.board\\.xml') !== -1) {
+              if (filepath.path.endsWith('.board.xml')) {
                 boardPath = filepath.path
               }
             })
@@ -236,17 +238,24 @@ export default {
         filters: [{name: "Board XML", extensions: ['xml']}]
       })
     },
-    browseForFile() {
+    async browseForFile() {
       if (this.importing) {
         return
       }
-      this.openBoardFileSelectDialog()
-          .then((filePath) => {
-            if (filePath) {
-              return this.workspaceStore.addHistory('Board', filePath)
-            }
-          })
-          .then(() => this.getBoardHistory())
+      const filePath = await this.openBoardFileSelectDialog()
+      if (filePath) {
+        try {
+          await this.workspaceStore.addHistory('Board', filePath)
+        } catch (historyError) {
+          console.warn(`Board path could not be saved to history: ${historyError}`)
+        }
+      }
+      // Refresh history even for a cancelled dialog, and keep the selected file
+      // active when the history file itself is damaged.
+      await this.getBoardHistory()
+      if (filePath) {
+        this.currentSelectedBoard = filePath
+      }
     },
     getBoardHistory() {
       return this.workspaceStore.loadHistory('Board')

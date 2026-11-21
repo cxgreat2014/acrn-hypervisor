@@ -80,16 +80,19 @@ export default {
   mounted() {
     //get init scenario if it exist, add to history
     this.getExistScenarioPath()
-        .then((filePath) => {
+        .then(async (filePath) => {
           if (filePath.length > 0) {
-            this.workspaceStore.addHistory('Scenario', filePath)
-                .then(() => {
-                  this.getScenarioHistory().then(() => {
-                    if (_.isEmpty(this.scenario)) {
-                      this.loadScenario(true)
-                    }
-                  })
-                })
+            try {
+              await this.workspaceStore.addHistory('Scenario', filePath)
+            } catch (historyError) {
+              // A damaged config.json disables history writes. Auto-load must
+              // still work with the history already held in memory.
+              console.warn(`Scenario path could not be saved to history: ${historyError}`)
+            }
+            await this.getScenarioHistory()
+            if (_.isEmpty(this.scenario)) {
+              this.loadScenario(true)
+            }
           }
         })
     this.getScenarioHistory()
@@ -158,18 +161,23 @@ export default {
             return scenarioPath
           })
     },
-    openScenarioFileSelectDialog() {
-      this.$platform.dialog.open({
+    async openScenarioFileSelectDialog() {
+      const dirPath = await this.$platform.dialog.open({
         title: "Open Existing Scenario XML",
         directory: false,
         multiple: false
-      }).then((dirPath) => {
-        if (dirPath) {
-          this.workspaceStore.addHistory("Scenario", dirPath).then(() => {
-            this.getScenarioHistory()
-          })
-        }
       })
+      if (!dirPath) {
+        return
+      }
+      try {
+        await this.workspaceStore.addHistory("Scenario", dirPath)
+      } catch (historyError) {
+        console.warn(`Scenario path could not be saved to history: ${historyError}`)
+      }
+      await this.getScenarioHistory()
+      // Keep the selected file active even when the history file is damaged.
+      this.currentSelectedScenario = dirPath
     },
     getScenarioHistory() {
       return this.workspaceStore.loadHistory('Scenario')

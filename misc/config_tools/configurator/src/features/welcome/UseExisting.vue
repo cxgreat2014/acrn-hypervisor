@@ -76,18 +76,26 @@ export default {
               }
           )
     },
-    openFolder() {
-      this.$platform.dialog.open({
+    async openFolder() {
+      const folderPath = await this.$platform.dialog.open({
         title: 'Open Working Folder',
         directory: true,
         multiple: false
-      }).then((folderPath) => {
-        if (folderPath) {
-          return this.workspaceStore.addHistory("WorkingFolder", folderPath + this.workspaceStore.pathSeparator)
-        }
-      }).then(() => {
-        this.getHistory()
       })
+      if (!folderPath) {
+        await this.getHistory()
+        return
+      }
+      const workingFolder = folderPath + this.workspaceStore.pathSeparator
+      try {
+        await this.workspaceStore.addHistory("WorkingFolder", workingFolder)
+      } catch (historyError) {
+        // A damaged config.json disables history writes; the folder must still
+        // become selectable so the user can open it.
+        console.warn(`Working folder could not be saved to history: ${historyError}`)
+      }
+      await this.getHistory()
+      this.currentSelected = workingFolder
     }
   }
 }
