@@ -25,7 +25,11 @@ export function expandHomePath(
     homeDir: string,
     separator: PathSeparator = getPathSeparator(homeDir),
 ): string {
-    return path.startsWith('~') ? homeDir + separator + path.substring(1) : path;
+    if (!path.startsWith('~')) {
+        return path;
+    }
+    const rest = path.slice(1).replace(/^[\\/]+/, '');
+    return rest.length > 0 ? homeDir + separator + rest : homeDir;
 }
 
 export function ensureTrailingSeparator(path: string, separator: PathSeparator): string {

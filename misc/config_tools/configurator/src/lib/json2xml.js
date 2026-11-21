@@ -77,7 +77,6 @@ export default class JSON2XML {
             //pass
         } else {
             console.log(jsObjectElement)
-            debugger;
             throw new Error("Unknown Object")
         }
     }

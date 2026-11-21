@@ -94,34 +94,65 @@ def get_dynamic_scenario(board, scenario_json_schema):
 
 
 def get_cat_info(soup):
-    threads = soup.select("core thread")
-    threads = {thread.attrs["id"]: thread.select_one("cpu_id").text for thread in threads}
-    caches = soup.select("caches cache")
-    cat_info = []
-    for cache in caches:
-        cache_level = int(cache.attrs["level"])
+    threads = {}
+    for thread in soup.select("core thread"):
+        cpu_id = thread.select_one("cpu_id")
+        thread_id = thread.get("id")
+        if thread_id is None or cpu_id is None or cpu_id.text is None:
+            continue
+        threads[thread_id] = cpu_id.text
 
+    cat_info = []
+    for cache in soup.select("caches cache"):
+        # <caches> is schema-validated permissively, so a board can omit or
+        # corrupt cache attributes. Skip entries that cannot describe a CAT
+        # region instead of failing the whole board load.
+        cache_level = cache.get("level")
+        cache_id = cache.get("id")
+        cache_type = cache.get("type")
+        if cache_level is None or cache_id is None or cache_type is None:
+            continue
+        try:
+            cache_level = int(cache_level)
+        except ValueError:
+            continue
+
+        processors = cache.select("processors processor")
         # ignore cache_level 1 and single core cache region
-        if cache_level == 1 or len(processors := cache.select("processors processor")) <= 1:
+        if cache_level == 1 or len(processors) <= 1:
             continue
         # ignore no CAT capability cache region
         if cache.select_one("#CAT") is None:
             continue
 
         capacity_mask_length = cache.select_one("capability capacity_mask_length")
-        capacity_mask_length = int(capacity_mask_length.text)
+        cache_size = cache.select_one("cache_size")
+        if (capacity_mask_length is None or capacity_mask_length.text is None or
+                cache_size is None or cache_size.text is None):
+            continue
 
-        processors = [int(threads[processor.text]) for processor in processors]
-        processors.sort()
-        cache_info = {
-            "id": cache.attrs["id"],
+        processor_ids = []
+        try:
+            for processor in processors:
+                if processor.text is None or processor.text not in threads:
+                    processor_ids = None
+                    break
+                processor_ids.append(int(threads[processor.text]))
+            if processor_ids is None:
+                continue
+            processor_ids.sort()
+            cache_size_value = int(cache_size.text)
+            capacity_mask_value = int(capacity_mask_length.text)
+        except ValueError:
+            continue
+        cat_info.append({
+            "id": cache_id,
             "level": cache_level,
-            "type": cache.attrs["type"],
-            "cache_size": int(cache.select_one("cache_size").text),
-            "capacity_mask_length": capacity_mask_length,
-            "processors": processors,
-        }
-        cat_info.append(cache_info)
+            "type": cache_type,
+            "cache_size": cache_size_value,
+            "capacity_mask_length": capacity_mask_value,
+            "processors": processor_ids,
+        })
     cat_info.sort(key=lambda x: int(x["id"], 16))
     cat_info.sort(key=lambda x: x["level"], reverse=True)
     return cat_info

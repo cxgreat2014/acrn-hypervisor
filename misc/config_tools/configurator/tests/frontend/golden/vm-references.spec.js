@@ -15,14 +15,15 @@ describe('golden VM name reference updates', () => {
         expect(scenario.hv).toMatchSnapshot()
     })
 
-    it('deletes references, drops VUART connections and prunes IVSHMEM below two VMs', () => {
+    it('keeps references when a VM name is transiently cleared', () => {
         const scenario = referenceScenario()
+        const before = JSON.parse(JSON.stringify(scenario))
 
         setActivePinia(createPinia())
         const store = useScenarioStore()
         store.load(scenario)
         store.renameVm('old', '')
 
-        expect(scenario.hv).toMatchSnapshot()
+        expect(scenario).toEqual(before)
     })
 })

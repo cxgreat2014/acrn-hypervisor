@@ -64,6 +64,7 @@ describe('scenario editing', () => {
         validationStore.errors = {4: [{message: 'stale'}]}
         const context = {scenarioStore, validationStore, isNewConfig: 'true'}
 
+        Config.beforeMount.call(context)
         Config.mounted.call(context)
 
         expect(scenarioStore.board).toBeNull()
@@ -91,7 +92,7 @@ describe('scenario editing', () => {
         expect(rdt).toEqual({RDT_ENABLED: 'n', CDP_ENABLED: 'y', VCAT_ENABLED: 'n'})
     })
 
-    it('removes references when a VM name is cleared', () => {
+    it('keeps references when a VM name is transiently cleared', () => {
             const store = useScenarioStore()
         store.doc = {
             hv: {
@@ -129,9 +130,13 @@ describe('scenario editing', () => {
 
         store.updateActiveForm(0, cleared)
 
-        expect(store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION).toEqual([])
-        expect(store.doc.hv.vuart_connections.vuart_connection).toEqual([])
-        expect(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY).toEqual([{VM: 'VM1'}])
+        // A transient empty name while the user edits the field must not
+        // delete references; explicit VM deletion handles that.
+        expect(store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION).toHaveLength(1)
+        expect(store.doc.hv.vuart_connections.vuart_connection).toHaveLength(1)
+        expect(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY).toEqual([
+            {VM: 'VM0'}, {VM: 'VM1'}
+        ])
     })
 
     it('waits for old launch scripts to be removed and preserves unrelated scripts', async () => {

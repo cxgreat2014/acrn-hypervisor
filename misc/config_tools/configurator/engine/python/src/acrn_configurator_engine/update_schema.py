@@ -15,7 +15,10 @@ class GenerateSchema:
 
     @property
     def pcis(self):
-        line = self.board_etree.xpath("/acrn-config/PCI_DEVICE/text()")[0]
+        text_nodes = self.board_etree.xpath("/acrn-config/PCI_DEVICE/text()")
+        # An empty <PCI_DEVICE/> element is valid against board.xsd and simply
+        # contributes no devices.
+        line = text_nodes[0] if text_nodes else ""
         cnt = []
         for line in line.replace("\t", "").split("\n"):
             re_cpi = re.compile(r"^([0-9A-Fa-f]{1,2}:[0-1][0-9A-Fa-f]\.[0-7].*)\(")

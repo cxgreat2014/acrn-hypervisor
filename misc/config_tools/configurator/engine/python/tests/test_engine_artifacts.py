@@ -37,7 +37,7 @@ class EngineArtifactTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scenario_json_schema = json.dumps(
-            XS2JS(SCHEMA_DIR / "sliced.xsd", ["dynamicEnum"]).get_json_schema()
+            XS2JS(SCHEMA_DIR / "sliced.xsd", ["dynamicEnum"], {}).get_json_schema()
         )
 
         from acrn_configurator_engine import (

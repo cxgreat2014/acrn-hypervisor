@@ -63,6 +63,7 @@ export default {
   float: right;
   width: 65%;
   white-space: pre-line;
+  overflow-wrap: break-word;
 }
 
 </style>

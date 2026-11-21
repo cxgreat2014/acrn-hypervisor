@@ -63,7 +63,9 @@ export default {
     cleanOldFiles(files) {
       let promises = [];
       for (let i = 0; i < files.length; i++) {
-        let arr = files[i].path.split(this.workspaceStore.pathSeparator)
+        // The backend may preserve either separator style regardless of the
+        // home directory's separator.
+        let arr = files[i].path.split(/[\\/]/)
         let basename = arr[arr.length - 1]
         console.log("file: ", basename)
         if (basename === 'scenario.xml' ||

@@ -129,6 +129,10 @@ export const useScenarioStore = defineStore('scenario', {
             this.revision++
         },
         load(doc: ScenarioDoc): void {
+            // A structurally valid Scenario may omit <vm> entirely.
+            if (doc && !Array.isArray(doc.vm)) {
+                doc.vm = []
+            }
             this.doc = doc
             this.activeVmId = -1
             this.dirty = false
@@ -171,6 +175,9 @@ export const useScenarioStore = defineStore('scenario', {
                 if (structuralErrors !== '') {
                     throw new Error('The loaded file does not look like a valid ACRN scenario XML.\n\n' +
                         'If that file is used with ACRN 2.x, try upgrading it following the instructions at https://projectacrn.github.io/latest/tutorials/upgrading_configuration.html.\n')
+                }
+                if (revision !== this.revision || !isSelected()) {
+                    return null
                 }
                 const result = this.$engine.loadScenario({xml})
                 if (revision !== this.revision || !isSelected()) {
@@ -225,12 +232,12 @@ export const useScenarioStore = defineStore('scenario', {
                 }
                 const oldName = this.doc.vm[index].name
                 this.doc.vm.splice(index, 1, data)
-                if (oldName !== data.name) {
-                    if (data.name === '') {
-                        removeVmReferences(this.doc, oldName)
-                    } else {
-                        renameVmReferences(this.doc, oldName, data.name)
-                    }
+                // An empty name is a transient state while the user edits the
+                // field. Deleting references here would silently destroy
+                // IVSHMEM, vUART and CAT entries; explicit VM deletion goes
+                // through removeVm.
+                if (oldName && data.name && oldName !== data.name) {
+                    renameVmReferences(this.doc, oldName, data.name)
                 }
                 if (data.vm_type !== 'RTVM') {
                     data.cpu_affinity?.pcpu?.forEach((pcpu: ScenarioDoc) => {
@@ -249,9 +256,7 @@ export const useScenarioStore = defineStore('scenario', {
             if (!this.doc) {
                 return
             }
-            if (newName === '') {
-                removeVmReferences(this.doc, oldName)
-            } else {
+            if (oldName && newName && oldName !== newName) {
                 renameVmReferences(this.doc, oldName, newName)
             }
             this.dirty = true
@@ -260,6 +265,9 @@ export const useScenarioStore = defineStore('scenario', {
         addVm(loadOrder: string): VmId {
             if (!this.doc) {
                 return -1
+            }
+            if (!Array.isArray(this.doc.vm)) {
+                this.doc.vm = []
             }
             let maxVmId = -1
             let haveService = false

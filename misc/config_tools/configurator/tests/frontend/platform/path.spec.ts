@@ -29,12 +29,12 @@ describe('platform path helpers', () => {
         expect(getPathSeparator('')).toBe('/');
     });
 
-    it('preserves the existing home-relative path text', () => {
-        expect(expandHomePath('~/acrn-work', '/home/test')).toBe('/home/test//acrn-work');
+    it('expands home-relative paths without duplicate separators', () => {
+        expect(expandHomePath('~/acrn-work', '/home/test')).toBe('/home/test/acrn-work');
         expect(expandHomePath('~\\acrn-work', 'C:\\Users\\test'))
-            .toBe('C:\\Users\\test\\\\acrn-work');
+            .toBe('C:\\Users\\test\\acrn-work');
         expect(expandHomePath('/work', '/home/test')).toBe('/work');
-        expect(expandHomePath('~', '/home/test')).toBe('/home/test/');
+        expect(expandHomePath('~', '/home/test')).toBe('/home/test');
     });
 
     it('adds only a missing trailing separator', () => {

@@ -112,9 +112,11 @@ class XS2JS:
         'xs:maxInclusive': ('maximum', int),
     }
 
-    def __init__(self, schema_filename, features=None):
+    def __init__(self, schema_filename, features=None, objects_inv=None):
         self.xs = XS(schema_filename)
-        self.desc_conv = ACRNDocumentStringConvertor()
+        # Callers that do not need cross-reference links can pass an empty
+        # inventory to avoid fetching objects.inv over the network.
+        self.desc_conv = ACRNDocumentStringConvertor(objects_inv)
         if features is None:
             self.features = []
         else:

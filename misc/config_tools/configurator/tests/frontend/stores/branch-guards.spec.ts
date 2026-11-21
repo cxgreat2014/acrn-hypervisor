@@ -70,7 +70,9 @@ describe('scenario grouping and file-load guards', () => {
 
         await expect(store.loadFromFile('/work/scenario.xml',
             () => ++selectionChecks === 1)).resolves.toBeNull()
-        expect(engine.loadScenario).toHaveBeenCalledTimes(1)
+        // The selection is re-checked after structural validation so the
+        // engine is not asked to parse a Scenario the user already left.
+        expect(engine.loadScenario).not.toHaveBeenCalled()
     })
 
     it('discards a Scenario loaded after the store revision advanced', async () => {
@@ -82,7 +84,7 @@ describe('scenario grouping and file-load guards', () => {
         })
 
         await expect(store.loadFromFile('/work/scenario.xml')).resolves.toBeNull()
-        expect(engine.loadScenario).toHaveBeenCalledTimes(1)
+        expect(engine.loadScenario).not.toHaveBeenCalled()
         expect(store.doc).toBeNull()
     })
 
@@ -186,7 +188,7 @@ describe('scenario VM action guards', () => {
         expect(store.revision).toBe(0)
     })
 
-    it('removes references when renaming to an empty name', () => {
+    it('keeps references when renaming to a transient empty name', () => {
         const store = useScenarioStore()
         store.doc = {
             hv: {
@@ -199,8 +201,35 @@ describe('scenario VM action guards', () => {
 
         store.renameVm('OLD', '')
 
-        expect(store.doc.hv.vuart_connections.vuart_connection).toEqual([])
+        expect(store.doc.hv.vuart_connections.vuart_connection).toHaveLength(1)
         expect(store.dirty).toBe(true)
+    })
+
+    it('ignores the initial form change when no previous VM name is known', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {
+                vuart_connections: {
+                    vuart_connection: [{endpoint: [{vm_name: ''}, {vm_name: ''}]}]
+                }
+            },
+            vm: [{'@id': 0, name: 'VM0', load_order: 'PRE_LAUNCHED_VM'}]
+        }
+
+        store.renameVm('', 'VM0')
+
+        expect(store.doc.hv.vuart_connections.vuart_connection[0].endpoint)
+            .toEqual([{vm_name: ''}, {vm_name: ''}])
+    })
+
+    it('loads a Scenario without vm elements and can add a VM', () => {
+        const store = useScenarioStore()
+
+        store.load({hv: {}})
+
+        expect(store.doc.vm).toEqual([])
+        expect(() => store.addVm('PRE_LAUNCHED_VM')).not.toThrow()
+        expect(store.doc.vm).toHaveLength(1)
     })
 
     it('ignores removal when the VM id is not present', () => {

@@ -119,9 +119,13 @@ export default {
     WorkingFolder: {type: String},
     isNewConfig: {type: String}
   },
-  mounted() {
+  beforeMount() {
+    // Clear the previous workspace before this component's children mount and
+    // capture the shared Scenario/validation stores.
     this.scenarioStore.reset()
     this.validationStore.clear()
+  },
+  mounted() {
     this.showFlag = this.isNewConfig === 'true'
   },
   data() {

@@ -34,7 +34,7 @@ class EngineOperationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scenario_json_schema = json.dumps(
-            XS2JS(SCHEMA_DIR / "sliced.xsd", ["dynamicEnum"]).get_json_schema()
+            XS2JS(SCHEMA_DIR / "sliced.xsd", ["dynamicEnum"], {}).get_json_schema()
         )
         cls.board = (DATA_DIR / "generic_board/generic_board.xml").read_text(
             encoding="utf-8"
@@ -293,6 +293,44 @@ class EngineOperationTests(unittest.TestCase):
         self.assertTrue(all(isinstance(device, str) for device in result))
         self.assertEqual(result, sorted(set(result)))
         self.assertFalse(any(device.startswith("00:00.0") for device in result))
+
+    def test_update_schema_tolerates_an_empty_pci_device_list(self):
+        import re
+
+        empty_pci_board = re.sub(
+            r"<PCI_DEVICE>.*?</PCI_DEVICE>", "<PCI_DEVICE/>", self.board, flags=re.S
+        )
+        self.assertNotEqual(empty_pci_board, self.board)
+        result = json.loads(
+            self.call("updateSchema", {"board": empty_pci_board, "scenario": []})
+        )
+        self.assertEqual([], result)
+
+    def test_load_board_skips_malformed_cache_entries(self):
+        import re
+
+        malformed_caches = (
+            "<caches><cache>"
+            "<processors><processor>0x0</processor><processor>0x1</processor></processors>"
+            "<capability id=\"CAT\"><capacity_mask_length>8</capacity_mask_length></capability>"
+            "<cache_size>1024</cache_size>"
+            "</cache></caches>"
+        )
+        malformed_board = re.sub(
+            r"<caches>.*?</caches>", malformed_caches, self.board, flags=re.S
+        )
+        self.assertNotEqual(malformed_board, self.board)
+        result = json.loads(
+            self.call(
+                "loadBoard",
+                {
+                    "board": malformed_board,
+                    "path": "generic_board.xml",
+                    "scenarioJsonSchema": self.scenario_json_schema,
+                },
+            )
+        )
+        self.assertEqual([], result["boardInfo"]["CAT_INFO"])
 
     def test_dispatcher_accepts_json_payload(self):
         payload = json.dumps(
