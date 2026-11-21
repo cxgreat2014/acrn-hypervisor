@@ -1,12 +1,15 @@
 <template>
-  <b-modal title="ACRN Configurator" ok-only no-fade
-           :model-value="showModal"
-           @update:model-value="$emit('update:showModal', $event)"
-           @ok="overWrite"
+  <b-modal
+    title="ACRN Configurator"
+    ok-only
+    no-fade
+    :model-value="showModal"
+    @update:model-value="$emit('update:showModal', $event)"
+    @ok="overWrite"
   >
     <div class="picture">
-      <img v-if="isCheckPass(totalMsg)" src="/src-tauri/icons/Config_save_warningfail.png">
-      <img v-else src="/src-tauri/icons/Config_save_success.png">
+      <img v-if="isCheckPass(totalMsg)" src="/src-tauri/icons/Config_save_warningfail.png" />
+      <img v-else src="/src-tauri/icons/Config_save_success.png" />
     </div>
     <div class="description">
       <p>{{ totalMsg }}</p>
@@ -16,14 +19,14 @@
 
 <script>
 export default {
-  name: "SaveScenario",
+  name: 'SaveScenario',
   props: {
     totalMsg: {
-      type: String
+      type: String,
     },
     showModal: {
       type: Boolean,
-      default: false
+      default: false,
     },
   },
   data() {
@@ -35,7 +38,6 @@ export default {
       bodyTextVariant: 'dark',
       footerBgVariant: 'warning',
       footerTextVariant: 'dark',
-
     }
   },
   methods: {
@@ -43,27 +45,26 @@ export default {
       this.$emit('update:showModal', false)
     },
     isCheckPass(value) {
-      var regexp = new RegExp("failed");
-      return (value != null) && regexp.test(value);
-    }
-  }
+      var regexp = new RegExp('failed')
+      return value != null && regexp.test(value)
+    },
+  },
 }
 </script>
 
 <style scoped>
-.picture img{
+.picture img {
   float: left;
   width: 100%;
   object-fit: scale-down;
 }
-.picture{
+.picture {
   width: 30%;
 }
-.description{
+.description {
   float: right;
   width: 65%;
   white-space: pre-line;
   overflow-wrap: break-word;
 }
-
 </style>

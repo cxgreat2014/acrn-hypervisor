@@ -1,16 +1,15 @@
 <template>
   <div>
-    <Slider v-model="hexField" :max="max" :tooltips="false" :options="sliderOptions"/>
+    <Slider v-model="hexField" :max="max" :tooltips="false" :options="sliderOptions" />
   </div>
 </template>
 
 <script>
 import Slider from '@vueform/slider'
-import {hexToRange, rangeToHex} from '../../../../../domain/cat/masks'
-
+import { hexToRange, rangeToHex } from '../../../../../domain/cat/masks'
 
 export default {
-  name: "HexBlockRangeSelector",
+  name: 'HexBlockRangeSelector',
   components: {
     Slider,
   },
@@ -35,12 +34,12 @@ export default {
           return
         }
         this.lastValue = JSON.parse(JSON.stringify(value))
-        this.$emit("update:modelValue", rangeToHex(value, this.max))
-      }
-    }
+        this.$emit('update:modelValue', rangeToHex(value, this.max))
+      },
+    },
   },
   data() {
-    return {lastValue: [0, 1]}
+    return { lastValue: [0, 1] }
   },
   created() {
     const range = hexToRange(this.modelValue, this.max)
@@ -54,24 +53,24 @@ export default {
       if (range[1] - range[0] > 0) {
         this.lastValue = range
       }
-    }
+    },
   },
   props: {
     isVcat: {
-      type: Boolean
+      type: Boolean,
     },
     modelValue: {
-      type: String
+      type: String,
     },
     min: {
       type: Number,
-      default: 0
+      default: 0,
     },
     max: {
       type: Number,
-      default: 10
-    }
-  }
+      default: 10,
+    },
+  },
 }
 </script>
 
@@ -81,7 +80,7 @@ export default {
   --slider-connect-bg-disabled: #bfbfbf;
 }
 
-@import "@vueform/slider/themes/default.css";
+@import '@vueform/slider/themes/default.css';
 
 .slider-horizontal {
   height: 33px;
@@ -91,7 +90,8 @@ export default {
   background: #bfbfbf !important;
 }
 
-.slider-base, .slider-connects {
+.slider-base,
+.slider-connects {
   height: 30px;
   top: 1px;
   border-radius: unset;
@@ -113,7 +113,8 @@ export default {
 }
 </style>
 <style>
-.slider-base, .slider-connects {
+.slider-base,
+.slider-connects {
   background-size: v-bind(` calc(100% / ${max}) 100% `);
 }
 </style>

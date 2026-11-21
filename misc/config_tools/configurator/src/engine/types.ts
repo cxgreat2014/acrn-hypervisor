@@ -1,91 +1,91 @@
-export type ScenarioDoc = Record<string, any>;
+export type ScenarioDoc = Record<string, any>
 
 export interface XmlRequest {
-    xml: string;
+  xml: string
 }
 
 export interface LoadBoardRequest extends XmlRequest {
-    path: string;
+  path: string
 }
 
 export interface ValidationRequest {
-    boardXml: string;
-    scenarioXml: string;
+  boardXml: string
+  scenarioXml: string
 }
 
 export interface DeriveSchemaRequest {
-    boardXml: string;
-    used: string[];
+  boardXml: string
+  used: string[]
 }
 
 export interface ArtifactRequest {
-    boardXml: string;
-    scenarioXml: string;
+  boardXml: string
+  scenarioXml: string
 }
 
 export interface BoardInfo {
-    name: string;
-    content: string;
-    CAT_INFO: any[];
-    BIOS_INFO: string;
-    BASE_BOARD_INFO: string;
-    [key: string]: any;
+  name: string
+  content: string
+  CAT_INFO: any[]
+  BIOS_INFO: string
+  BASE_BOARD_INFO: string
+  [key: string]: any
 }
 
 export interface LoadBoardResult {
-    scenarioJSONSchema: Record<string, any>;
-    boardInfo: BoardInfo;
+  scenarioJSONSchema: Record<string, any>
+  boardInfo: BoardInfo
 }
 
 export interface PopulateDefaultsResult {
-    xml: string;
-    json: {
-        'acrn-config': ScenarioDoc;
-        [key: string]: any;
-    };
-    [key: string]: any;
+  xml: string
+  json: {
+    'acrn-config': ScenarioDoc
+    [key: string]: any
+  }
+  [key: string]: any
 }
 
 export interface Issue {
-    paths: string[];
-    message: string;
-    code?: string;
-    source?: string;
-    [key: string]: any;
+  paths: string[]
+  message: string
+  code?: string
+  source?: string
+  [key: string]: any
 }
 
 export interface ValidationReport {
-    syntactic_errors: Issue[];
-    semantic_errors: Issue[];
-    [key: string]: any;
+  syntactic_errors: Issue[]
+  semantic_errors: Issue[]
+  [key: string]: any
 }
 
-export type EngineErrorKind = 'structure' | 'validation' | 'runtime' | 'io';
+export type EngineErrorKind = 'structure' | 'validation' | 'runtime' | 'io'
 
 export class EngineError extends Error {
-    readonly kind: EngineErrorKind;
-    readonly method?: string;
-    readonly cause?: unknown;
+  readonly kind: EngineErrorKind
+  readonly method?: string
+  readonly cause?: unknown
 
-    constructor(kind: EngineErrorKind, message: string, method?: string, cause?: unknown) {
-        super(message);
-        this.name = 'EngineError';
-        this.kind = kind;
-        this.method = method;
-        this.cause = cause;
-        Object.setPrototypeOf(this, new.target.prototype);
-    }
+  constructor(kind: EngineErrorKind, message: string, method?: string, cause?: unknown) {
+    super(message)
+    this.name = 'EngineError'
+    this.kind = kind
+    this.method = method
+    this.cause = cause
+    Object.setPrototypeOf(this, new.target.prototype)
+  }
 }
 
 export interface EnginePort {
-    loadBoard(req: LoadBoardRequest): LoadBoardResult;
-    loadScenario(req: XmlRequest): ScenarioDoc;
-    validateBoardStructure(req: XmlRequest): string;
-    validateScenarioStructure(req: XmlRequest): string;
-    populateDefaults(req: XmlRequest): PopulateDefaultsResult;
-    validate(req: ValidationRequest): ValidationReport;
-    deriveSchema(req: DeriveSchemaRequest): string[];
-    generateConfigSummary(req: ArtifactRequest): string;
-    generateLaunchScript(req: ArtifactRequest): Record<string, string>;
-    dispose(): Promise<void>;
+  loadBoard(req: LoadBoardRequest): LoadBoardResult
+  loadScenario(req: XmlRequest): ScenarioDoc
+  validateBoardStructure(req: XmlRequest): string
+  validateScenarioStructure(req: XmlRequest): string
+  populateDefaults(req: XmlRequest): PopulateDefaultsResult
+  validate(req: ValidationRequest): ValidationReport
+  deriveSchema(req: DeriveSchemaRequest): string[]
+  generateConfigSummary(req: ArtifactRequest): string
+  generateLaunchScript(req: ArtifactRequest): Record<string, string>
+  dispose(): Promise<void>
 }

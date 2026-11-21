@@ -9,35 +9,30 @@
     <div class="container-xxl">
       <div class="row py-4">
         <div class="d-flex justify-content-center border-end-sm col-sm">
-          <div class="py-3 py-sm-0 px-3" style="width: 100%;">
-            <NewConfiguration/>
+          <div class="py-3 py-sm-0 px-3" style="width: 100%">
+            <NewConfiguration />
           </div>
         </div>
 
         <div class="d-flex justify-content-center col-sm">
           <div class="py-3 py-sm-0 px-3" style="width: 100%">
-            <UseExisting/>
+            <UseExisting />
           </div>
         </div>
-
       </div>
-
     </div>
-
   </div>
 </template>
 
 <script>
-import Banner from "../../components/common/Banner.vue";
-import NewConfiguration from "./NewConfiguration.vue";
-import UseExisting from "./UseExisting.vue";
+import Banner from '../../components/common/Banner.vue'
+import NewConfiguration from './NewConfiguration.vue'
+import UseExisting from './UseExisting.vue'
 
 export default {
-  name: "Welcome",
-  components: {Banner, NewConfiguration, UseExisting}
+  name: 'Welcome',
+  components: { Banner, NewConfiguration, UseExisting },
 }
 </script>
 
-<style scoped>
-
-</style>
+<style scoped></style>

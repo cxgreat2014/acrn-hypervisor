@@ -1,22 +1,30 @@
 <template>
   <div>
-    <b-modal id="my-modal" no-fade no-close-on-backdrop
-             title="Scenario XML Overwrite" :model-value="showModal"
-             @update:model-value="$emit('update:showModal', $event)"
-             @cancel="cancel"
-             @hidden="cancel"
-             @abort="cancel"
-             @close="cancel"
-             @ok="overWrite"
-             @submit="overWrite"
-             ok-title="Overwrite">
+    <b-modal
+      id="my-modal"
+      no-fade
+      no-close-on-backdrop
+      title="Scenario XML Overwrite"
+      :model-value="showModal"
+      @update:model-value="$emit('update:showModal', $event)"
+      @cancel="cancel"
+      @hidden="cancel"
+      @abort="cancel"
+      @close="cancel"
+      @ok="overWrite"
+      @submit="overWrite"
+      ok-title="Overwrite"
+    >
       <div>Are you sure you want to overwrite the scenario XML file in this working folder?</div>
-      <br>
-      <div>if you continue, the scenario XML file in the following working folder will be overwritten:
-        <br>{{ usingWorkingFolder }}
+      <br />
+      <div>
+        if you continue, the scenario XML file in the following working folder will be overwritten:
+        <br />{{ usingWorkingFolder }}
       </div>
-      <br>
-      <div>(You must save your configuration to generate new launch scripts associated to your new scenario XML file.)
+      <br />
+      <div>
+        (You must save your configuration to generate new launch scripts associated to your new
+        scenario XML file.)
       </div>
     </b-modal>
   </div>
@@ -29,10 +37,10 @@ export default {
     usingWorkingFolder: String,
     showModal: {
       type: Boolean,
-      default: false
+      default: false,
     },
   },
-  emits: {'overWrite': null},
+  emits: { overWrite: null },
   data() {
     return {
       show: false,
@@ -42,7 +50,7 @@ export default {
       bodyBgVariant: 'light',
       bodyTextVariant: 'dark',
       footerBgVariant: 'warning',
-      footerTextVariant: 'dark'
+      footerTextVariant: 'dark',
     }
   },
   methods: {
@@ -51,8 +59,8 @@ export default {
     },
     overWrite() {
       this.$emit('update:showModal', false)
-      this.$emit("overWrite")
+      this.$emit('overWrite')
     },
-  }
+  },
 }
 </script>

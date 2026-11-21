@@ -1,5 +1,5 @@
 <template>
-  <div class="IVSH_REGIONS" v-if="defaultVal && defaultVal.length>0">
+  <div class="IVSH_REGIONS" v-if="defaultVal && defaultVal.length > 0">
     <div class="IVSH_REGION" v-for="(IVSHMEM_VMO, index) in defaultVal">
       <div class="IVSH_REGION_CONTENT">
         <b style="margin-bottom: 2rem">InterVM shared memory region</b>
@@ -8,18 +8,24 @@
           <b-col md="2">
             <label>
               <n-popover trigger="hover" placement="top-start">
-              <template #trigger>
-                  <IconInfo/>
-              </template>
-              <span v-html="this.IVSHMEMRegionType.properties.NAME.description"></span>
-            </n-popover>Region name:
+                <template #trigger>
+                  <IconInfo />
+                </template>
+                <span
+                  v-html="this.IVSHMEMRegionType.properties.NAME.description"
+                ></span> </n-popover
+              >Region name:
             </label>
           </b-col>
           <b-col md="4">
-              <b-form-input :state="validateIvshrgName(IVSHMEM_VMO.NAME)" v-model="IVSHMEM_VMO.NAME" placeholder="Must be 1-27 characters and only letters, digits and '_'."/>
-              <b-form-invalid-feedback>
-                Name must be between 1-27 characters and contain only letters, digits and "_".
-              </b-form-invalid-feedback>
+            <b-form-input
+              :state="validateIvshrgName(IVSHMEM_VMO.NAME)"
+              v-model="IVSHMEM_VMO.NAME"
+              placeholder="Must be 1-27 characters and only letters, digits and '_'."
+            />
+            <b-form-invalid-feedback>
+              Name must be between 1-27 characters and contain only letters, digits and "_".
+            </b-form-invalid-feedback>
           </b-col>
         </b-row>
 
@@ -28,14 +34,19 @@
             <label>
               <n-popover trigger="hover" placement="top-start">
                 <template #trigger>
-                    <IconInfo/>
+                  <IconInfo />
                 </template>
-                <span v-html="this.IVSHMEMRegionType.properties.PROVIDED_BY.description"></span>
-              </n-popover>Emulated by:
+                <span
+                  v-html="this.IVSHMEMRegionType.properties.PROVIDED_BY.description"
+                ></span> </n-popover
+              >Emulated by:
             </label>
           </b-col>
           <b-col md="4">
-            <b-form-select v-model="IVSHMEM_VMO.PROVIDED_BY" :options="providerType"></b-form-select>
+            <b-form-select
+              v-model="IVSHMEM_VMO.PROVIDED_BY"
+              :options="providerType"
+            ></b-form-select>
           </b-col>
         </b-row>
 
@@ -44,14 +55,19 @@
             <label>
               <n-popover trigger="hover" placement="top-start">
                 <template #trigger>
-                    <IconInfo/>
+                  <IconInfo />
                 </template>
-                <span v-html="this.IVSHMEMRegionType.properties.IVSHMEM_SIZE.description"></span>
-              </n-popover>Size (MB):
+                <span
+                  v-html="this.IVSHMEMRegionType.properties.IVSHMEM_SIZE.description"
+                ></span> </n-popover
+              >Size (MB):
             </label>
           </b-col>
           <b-col md="4">
-            <b-form-select v-model="IVSHMEM_VMO.IVSHMEM_SIZE" :options="IVSHMEMSize"></b-form-select>
+            <b-form-select
+              v-model="IVSHMEM_VMO.IVSHMEM_SIZE"
+              :options="IVSHMEMSize"
+            ></b-form-select>
           </b-col>
         </b-row>
 
@@ -60,14 +76,16 @@
             <label>
               <n-popover trigger="hover" placement="top-start">
                 <template #trigger>
-                    <IconInfo/>
+                  <IconInfo />
                 </template>
-                <span v-html="this.IVSHMEMRegionType.properties.IVSHMEM_REGION_ID.description"></span>
-              </n-popover>IVSHMEM Region ID:
+                <span
+                  v-html="this.IVSHMEMRegionType.properties.IVSHMEM_REGION_ID.description"
+                ></span> </n-popover
+              >IVSHMEM Region ID:
             </label>
           </b-col>
           <b-col md="4">
-            <b-form-input v-model="IVSHMEM_VMO.IVSHMEM_REGION_ID"/>
+            <b-form-input v-model="IVSHMEM_VMO.IVSHMEM_REGION_ID" />
           </b-col>
         </b-row>
 
@@ -78,75 +96,80 @@
             <b-col sm="2" offset-sm="6">
               <n-popover trigger="hover" placement="top-start">
                 <template #trigger>
-                    <IconInfo/>
+                  <IconInfo />
                 </template>
-                <span v-html="this.IVSHMEM_VM.properties.VBDF.description"></span>
-              </n-popover>Virtual BDF:
+                <span v-html="this.IVSHMEM_VM.properties.VBDF.description"></span> </n-popover
+              >Virtual BDF:
             </b-col>
           </b-row>
-          <b-row class="justify-content-between align-items-center"
-                 v-for="(IVSHMEM_VM,index) in IVSHMEM_VMO.IVSHMEM_VMS.IVSHMEM_VM">
+          <b-row
+            class="justify-content-between align-items-center"
+            v-for="(IVSHMEM_VM, index) in IVSHMEM_VMO.IVSHMEM_VMS.IVSHMEM_VM"
+          >
             <b-col sm="2">
               <label>
                 <n-popover trigger="hover" placement="top-start">
                   <template #trigger>
-                      <IconInfo/>
+                    <IconInfo />
                   </template>
-                  <span v-html="this.IVSHMEM_VM.properties.VM_NAME.description"></span>
-                </n-popover>VM name:
+                  <span v-html="this.IVSHMEM_VM.properties.VM_NAME.description"></span> </n-popover
+                >VM name:
               </label>
             </b-col>
             <b-col sm="3">
-              <b-form-select :state="validation(IVSHMEM_VM.VM_NAME)" v-model="IVSHMEM_VM.VM_NAME" :options="vmNames"></b-form-select>
-              <b-form-invalid-feedback>
-                must have value
-              </b-form-invalid-feedback>
+              <b-form-select
+                :state="validation(IVSHMEM_VM.VM_NAME)"
+                v-model="IVSHMEM_VM.VM_NAME"
+                :options="vmNames"
+              ></b-form-select>
+              <b-form-invalid-feedback> must have value </b-form-invalid-feedback>
             </b-col>
             <b-col sm="3">
-              <b-form-input :state="validateVBDF(IVSHMEM_VM.VBDF)" v-model="IVSHMEM_VM.VBDF" placeholder="00:[device].[function], e.g. 00:0c.0. All fields are in hexadecimal."/>
+              <b-form-input
+                :state="validateVBDF(IVSHMEM_VM.VBDF)"
+                v-model="IVSHMEM_VM.VBDF"
+                placeholder="00:[device].[function], e.g. 00:0c.0. All fields are in hexadecimal."
+              />
               <b-form-invalid-feedback>
-                {{ this.VBDFType["err:pattern"] }}
+                {{ this.VBDFType['err:pattern'] }}
               </b-form-invalid-feedback>
             </b-col>
             <b-col sm="3">
               <div class="ToolSet">
-                <div @click="removeSharedVM(IVSHMEM_VMO.IVSHMEM_VMS.IVSHMEM_VM,index)">
+                <div @click="removeSharedVM(IVSHMEM_VMO.IVSHMEM_VMS.IVSHMEM_VM, index)">
                   <Icon size="18px">
-                    <Minus/>
+                    <Minus />
                   </Icon>
                 </div>
-                <div @click="addSharedVM(IVSHMEM_VMO.IVSHMEM_VMS.IVSHMEM_VM,index)">
+                <div @click="addSharedVM(IVSHMEM_VMO.IVSHMEM_VMS.IVSHMEM_VM, index)">
                   <Icon size="18px">
-                    <Plus/>
+                    <Plus />
                   </Icon>
                 </div>
               </div>
             </b-col>
           </b-row>
-
         </div>
       </div>
       <div class="ToolSet">
         <div @click="removeIVSHMEM_VMO(index)">
           <Icon size="18px">
-            <Minus/>
+            <Minus />
           </Icon>
         </div>
         <div @click="addIVSHMEM_VMO(index)">
           <Icon size="18px">
-            <Plus/>
+            <Plus />
           </Icon>
         </div>
       </div>
-
     </div>
-
   </div>
   <div v-else>
     <div class="ToolSet">
       <div @click="addIVSHMEM_VMO">
         <Icon size="18px">
-          <Plus/>
+          <Plus />
         </Icon>
       </div>
     </div>
@@ -154,30 +177,30 @@
 </template>
 
 <script>
-import _ from 'lodash';
-import {Icon} from "@vicons/utils";
-import {Plus, Minus} from '@vicons/fa'
-import {fieldProps, vueUtils} from '@lljj/vue3-form-naive';
-import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue';
-import {mapStores} from 'pinia';
-import {useScenarioStore} from '../../../../stores/scenario';
+import _ from 'lodash'
+import { Icon } from '@vicons/utils'
+import { Plus, Minus } from '@vicons/fa'
+import { fieldProps, vueUtils } from '@lljj/vue3-form-naive'
+import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue'
+import { mapStores } from 'pinia'
+import { useScenarioStore } from '../../../../stores/scenario'
 
 export default {
   name: 'IVSHMEM_REGION',
-  components: {Icon, Plus, Minus, IconInfo},
+  components: { Icon, Plus, Minus, IconInfo },
   props: {
     ...fieldProps,
     // Todo: use ui:fieldProps to pass getScenarioData function
     fieldProps: {
       type: null,
-      default: null
-    }
+      default: null,
+    },
   },
   computed: {
     ...mapStores(useScenarioStore),
     vmNames() {
       return this.scenarioStore.vmNames
-    }
+    },
   },
   data() {
     return {
@@ -186,43 +209,43 @@ export default {
       IVSHMEMRegionType: this.rootSchema.definitions['IVSHMEMRegionType'],
       IVSHMEM_VM: this.rootSchema.definitions['IVSHMEMVM'],
       VBDFType: this.rootSchema.definitions['VBDFType'],
-      defaultVal: vueUtils.getPathVal(this.rootFormData, this.curNodePath)
-    };
+      defaultVal: vueUtils.getPathVal(this.rootFormData, this.curNodePath),
+    }
   },
   watch: {
     rootFormData: {
       handler(newValue, oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
-      deep: true
+      deep: true,
     },
     defaultVal: {
       handler(newValue, oldValue) {
         // Note: `newValue` will be equal to `oldValue` here
         // on nested mutations as long as the object itself
         // hasn't been replaced.
-        vueUtils.setPathVal(this.rootFormData, this.curNodePath, newValue);
+        vueUtils.setPathVal(this.rootFormData, this.curNodePath, newValue)
       },
-      deep: true
-    }
+      deep: true,
+    },
   },
   methods: {
     validateIvshrgName(value) {
-      var regexp = new RegExp(this.IVSHMEMRegionType.properties.NAME.pattern);
-      return (value != null) && regexp.test(value);
+      var regexp = new RegExp(this.IVSHMEMRegionType.properties.NAME.pattern)
+      return value != null && regexp.test(value)
     },
     validateVBDF(value) {
-      var regexp = new RegExp(this.VBDFType.pattern);
-      return (value != null) && regexp.test(value);
+      var regexp = new RegExp(this.VBDFType.pattern)
+      return value != null && regexp.test(value)
     },
     validation(value) {
-      return (value != null) && (value.length !== 0);
+      return value != null && value.length !== 0
     },
     addSharedVM(vms, index) {
       // add new item after current item
       vms.splice(index + 1, 0, {
-        "VM_NAME": "",
-        "VBDF": ""
+        VM_NAME: '',
+        VBDF: '',
       })
     },
     removeSharedVM(vms, index) {
@@ -232,32 +255,32 @@ export default {
       vms.splice(index, 1)
     },
     removeIVSHMEM_VMO(index) {
-      this.defaultVal.splice(index, 1);
+      this.defaultVal.splice(index, 1)
     },
     addIVSHMEM_VMO(index) {
       if (!_.isArray(this.defaultVal)) {
         this.defaultVal = []
       }
       this.defaultVal.splice(index + 1, 0, {
-        "NAME": "",
-        "PROVIDED_BY": "Hypervisor",
-        "IVSHMEM_SIZE": "2",
-        "IVSHMEM_VMS": {
-          "IVSHMEM_VM": [
+        NAME: '',
+        PROVIDED_BY: 'Hypervisor',
+        IVSHMEM_SIZE: '2',
+        IVSHMEM_VMS: {
+          IVSHMEM_VM: [
             {
-              "VM_NAME": "",
-              "VBDF": ""
+              VM_NAME: '',
+              VBDF: '',
             },
             {
-              "VM_NAME": "",
-              "VBDF": ""
-            }
-          ]
-        }
+              VM_NAME: '',
+              VBDF: '',
+            },
+          ],
+        },
       })
-    }
-  }
-};
+    },
+  },
+}
 </script>
 
 <!--suppress CssUnusedSymbol -->

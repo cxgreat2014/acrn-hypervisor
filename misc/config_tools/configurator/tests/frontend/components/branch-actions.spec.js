@@ -325,6 +325,12 @@ describe('Config board summary and VM actions', () => {
         expect(Config.methods.confirmVmName.call({
             scenario: {vm: [{name: 'VM1'}, {name: 'VM2'}]}
         })).toBe(false)
+        expect(Config.methods.confirmVmName.call({
+            scenario: {vm: [{name: 'VM1'}, {name: '   '}]}
+        })).toContain('non-empty name')
+        expect(Config.methods.confirmVmName.call({
+            scenario: {vm: [{name: 'VM1'}, {name: ' VM1 '}]}
+        })).toContain('Multiple VMs have the same name')
         await expect(Config.methods.saveScenario.call({
             saving: true, totalMsg: 'in progress'
         })).resolves.toBe('in progress')

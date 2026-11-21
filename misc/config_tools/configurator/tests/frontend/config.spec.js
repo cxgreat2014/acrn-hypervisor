@@ -134,9 +134,8 @@ describe('scenario editing', () => {
         // delete references; explicit VM deletion handles that.
         expect(store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION).toHaveLength(1)
         expect(store.doc.hv.vuart_connections.vuart_connection).toHaveLength(1)
-        expect(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY).toEqual([
-            {VM: 'VM0'}, {VM: 'VM1'}
-        ])
+        expect(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY.map(policy => policy.VM))
+            .toEqual(['VM0', 'VM1'])
     })
 
     it('waits for old launch scripts to be removed and preserves unrelated scripts', async () => {

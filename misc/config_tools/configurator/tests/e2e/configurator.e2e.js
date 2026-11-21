@@ -3177,6 +3177,8 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             const scenarioXML = await fs.readFile(path.join(folder, 'scenario.xml'), 'utf8')
             assert.match(scenarioXML, /PRE_RT_VM0_NEW/)
             assert.doesNotMatch(scenarioXML, /PRE_RT_VM0(?!_NEW)/)
+            assert.doesNotMatch(scenarioXML, /VM_UID|<uid>/,
+                'runtime uids must never be serialized into scenario.xml')
             await closeVisibleModal(driver)
         } catch (error) {
             preserveTemporaryRoot = true

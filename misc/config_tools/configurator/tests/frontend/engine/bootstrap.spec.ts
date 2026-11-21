@@ -5,8 +5,8 @@ const source = readFileSync('src/engine/pyodide/bootstrap.ts', 'utf8');
 
 describe('Pyodide bootstrap browser loading', () => {
     it('uses a Vite-ignored runtime import for the public ES module', () => {
-        expect(source).toContain(
-            "const {loadPyodide} = await import(/* @vite-ignore */ '/third-party/pyodide/pyodide.mjs');",
+        expect(source).toMatch(
+            /const\s*\{\s*loadPyodide\s*\}\s*=\s*await import\(\/\* @vite-ignore \*\/\s*'\/third-party\/pyodide\/pyodide\.mjs'\)/,
         );
         expect(source).not.toMatch(/^import\s+\{loadPyodide\}/m);
         expect(source).toContain("indexURL: '/third-party/pyodide/'");
@@ -24,7 +24,7 @@ describe('Pyodide bootstrap browser loading', () => {
 
     it('returns the initialized runtime without installing browser globals', () => {
         expect(source).toContain('bootstrapPyodide(): Promise<PyodideRuntime>');
-        expect(source).toContain('return pyodide;');
+        expect(source).toMatch(/return\s+pyodide\b/);
         expect(source).not.toContain('window.pyodide');
         expect(source).not.toContain('__dynamic__load__scenario__from__pyodide__');
         expect(source).not.toContain('configureScenarioJsonSchema');

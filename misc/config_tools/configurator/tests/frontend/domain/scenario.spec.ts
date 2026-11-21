@@ -9,12 +9,14 @@ describe('scenario VM creation', () => {
 
         expect(newVM(0, 'PRE_LAUNCHED_VM')).toEqual({
             '@id': 0,
+            uid: 0,
             load_order: 'PRE_LAUNCHED_VM',
             name: 'VM0',
             cpu_affinity: expectedAffinity
         })
         expect(newVM(2, 'POST_LAUNCHED_VM')).toEqual({
             '@id': 2,
+            uid: 2,
             load_order: 'POST_LAUNCHED_VM',
             name: 'VM2',
             cpu_affinity: expectedAffinity
@@ -24,6 +26,7 @@ describe('scenario VM creation', () => {
     it('creates a Service VM without a default vCPU affinity', () => {
         expect(newVM(1, 'SERVICE_VM')).toEqual({
             '@id': 1,
+            uid: 1,
             load_order: 'SERVICE_VM',
             name: 'VM1',
             cpu_affinity: null
@@ -38,24 +41,28 @@ describe('scenario creation', () => {
             vm: [
                 {
                     '@id': 0,
+                    uid: 0,
                     load_order: 'PRE_LAUNCHED_VM',
                     name: 'VM0',
                     cpu_affinity: {pcpu: [{pcpu_id: null, real_time_vcpu: 'n'}]}
                 },
                 {
                     '@id': 1,
+                    uid: 1,
                     load_order: 'PRE_LAUNCHED_VM',
                     name: 'VM1',
                     cpu_affinity: {pcpu: [{pcpu_id: null, real_time_vcpu: 'n'}]}
                 },
                 {
                     '@id': 2,
+                    uid: 2,
                     load_order: 'SERVICE_VM',
                     name: 'VM2',
                     cpu_affinity: null
                 },
                 {
                     '@id': 3,
+                    uid: 3,
                     load_order: 'POST_LAUNCHED_VM',
                     name: 'VM3',
                     cpu_affinity: {pcpu: [{pcpu_id: null, real_time_vcpu: 'n'}]}

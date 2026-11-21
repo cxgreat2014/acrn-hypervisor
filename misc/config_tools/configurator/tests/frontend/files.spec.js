@@ -43,7 +43,9 @@ describe('file loading and cleanup', () => {
         await first
 
         expect(context.$emit).toHaveBeenCalledTimes(1)
-        expect(context.$emit).toHaveBeenCalledWith('scenarioUpdate', {vm: [{name: 'new'}]})
+        expect(context.$emit).toHaveBeenCalledWith('scenarioUpdate', expect.objectContaining({
+            vm: [expect.objectContaining({name: 'new'})]
+        }))
     })
 
     it('keeps the latest Scenario history selection when an older request finishes last', async () => {

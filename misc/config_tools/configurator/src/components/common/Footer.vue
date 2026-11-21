@@ -9,18 +9,16 @@
 
 <script>
 export default {
-  name: "Footer",
+  name: 'Footer',
   data: () => {
     return {
-      version: ''
+      version: '',
     }
   },
   mounted() {
     this.version = packageVersion
-  }
+  },
 }
 </script>
 
-<style scoped>
-
-</style>
+<style scoped></style>

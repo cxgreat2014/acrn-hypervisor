@@ -1,5 +1,5 @@
 <template>
-  <div class="virtio_inputs" v-if="defaultVal && defaultVal.length>0">
+  <div class="virtio_inputs" v-if="defaultVal && defaultVal.length > 0">
     <div class="virtio_input" v-for="(input, index) in defaultVal">
       <div class="virtio_input_demo">
         <b style="margin-bottom: 2rem">Virtio input device</b>
@@ -7,15 +7,17 @@
           <b-col md="3">
             <label>
               <n-popover trigger="hover" placement="top-start">
-              <template #trigger>
-                <IconInfo/>
-              </template>
-              <span v-html="this.InputConfiguration.properties.backend_device_file.description"></span>
-              </n-popover>Backend device file:
+                <template #trigger>
+                  <IconInfo />
+                </template>
+                <span
+                  v-html="this.InputConfiguration.properties.backend_device_file.description"
+                ></span> </n-popover
+              >Backend device file:
             </label>
           </b-col>
           <b-col md="8">
-            <b-form-select v-model="input.backend_device_file" :options="BackendDeviceFileType"/>
+            <b-form-select v-model="input.backend_device_file" :options="BackendDeviceFileType" />
           </b-col>
         </b-row>
 
@@ -23,16 +25,20 @@
           <b-col md="3">
             <n-popover trigger="hover" placement="top-start">
               <template #trigger>
-                <IconInfo/>
+                <IconInfo />
               </template>
               <span v-html="this.InputConfiguration.properties.id.description"></span>
             </n-popover>
             Guest virtio input device unique identifier:
           </b-col>
           <b-col md="4">
-            <b-form-input :state="validateId(input.id)" v-model="input.id" placeholder="An arbitrary-long string with letters, digits, underscores or dashes."/>
+            <b-form-input
+              :state="validateId(input.id)"
+              v-model="input.id"
+              placeholder="An arbitrary-long string with letters, digits, underscores or dashes."
+            />
             <b-form-invalid-feedback>
-                An arbitrary-long string with letters, digits, underscores or dashes.
+              An arbitrary-long string with letters, digits, underscores or dashes.
             </b-form-invalid-feedback>
           </b-col>
         </b-row>
@@ -40,25 +46,23 @@
       <div class="ToolSet">
         <div>
           <Icon size="18px" color="rgb(60,60,60)" @click="removeVirtioInput(index)">
-            <Minus/>
+            <Minus />
           </Icon>
         </div>
         <div>
           <Icon size="18px" color="rgb(60,60,60)" @click="addVirtioInput">
-            <Plus/>
+            <Plus />
           </Icon>
         </div>
       </div>
-
     </div>
-
   </div>
   <div v-else>
     <b style="margin-bottom: 2rem">Virtio input device</b>
     <div class="ToolSet">
       <div @click="addVirtioInput">
         <Icon size="18px">
-          <Plus/>
+          <Plus />
         </Icon>
       </div>
     </div>
@@ -66,69 +70,72 @@
 </template>
 
 <script>
-import _ from "lodash";
-import {Icon} from "@vicons/utils";
-import {Plus, Minus} from '@vicons/fa'
-import {fieldProps, vueUtils} from '@lljj/vue3-form-naive';
-import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue';
+import _ from 'lodash'
+import { Icon } from '@vicons/utils'
+import { Plus, Minus } from '@vicons/fa'
+import { fieldProps, vueUtils } from '@lljj/vue3-form-naive'
+import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue'
 
 export default {
-  name: "Input",
-  components: {Icon, Plus, Minus, IconInfo},
+  name: 'Input',
+  components: { Icon, Plus, Minus, IconInfo },
   props: {
     ...fieldProps,
     fieldProps: {
       type: null,
-      default: null
-    }
+      default: null,
+    },
   },
   data() {
     return {
       InputConfiguration: this.rootSchema.definitions['VirtioInputConfiguration'],
-      BackendDeviceFileType: this.rootSchema.definitions['VirtioInputConfiguration']['properties']['backend_device_file']['enum'],
-      defaultVal: vueUtils.getPathVal(this.rootFormData, this.curNodePath)
-    };
+      BackendDeviceFileType:
+        this.rootSchema.definitions['VirtioInputConfiguration']['properties'][
+          'backend_device_file'
+        ]['enum'],
+      defaultVal: vueUtils.getPathVal(this.rootFormData, this.curNodePath),
+    }
   },
   watch: {
     rootFormData: {
       handler(newValue, oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
-      deep: true
+      deep: true,
     },
     defaultVal: {
       handler(newValue, oldValue) {
         // Note: `newValue` will be equal to `oldValue` here
         // on nested mutations as long as the object itself
         // hasn't been replaced.
-        vueUtils.setPathVal(this.rootFormData, this.curNodePath, newValue);
+        vueUtils.setPathVal(this.rootFormData, this.curNodePath, newValue)
       },
-      deep: true
-    }
+      deep: true,
+    },
   },
   methods: {
     validateId(value) {
-      var regexp = new RegExp(this.InputConfiguration.properties.id.pattern);
-      return (value != null) && regexp.test(value);
+      var regexp = new RegExp(this.InputConfiguration.properties.id.pattern)
+      return value != null && regexp.test(value)
     },
     removeVirtioInput(index) {
-      this.defaultVal.splice(index, 1);
+      this.defaultVal.splice(index, 1)
     },
     addVirtioInput() {
       if (!_.isArray(this.defaultVal)) {
         this.defaultVal = []
       }
       this.defaultVal.push({
-        "backend_device_file": "",
-        "id": "",
+        backend_device_file: '',
+        id: '',
       })
-    }
-  }
+    },
+  },
 }
 </script>
 
 <style scoped>
-label:before{
+label:before {
   content: '*';
   color: red;
 }
@@ -146,7 +153,7 @@ label:before{
   background: #f9f9f9;
   padding: 5px 5px 3px;
 }
-.virtio_inputs{
+.virtio_inputs {
   width: 100%;
 }
 .virtio_input {

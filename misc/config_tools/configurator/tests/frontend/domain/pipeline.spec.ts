@@ -108,6 +108,22 @@ describe('save pipeline', () => {
             ])
     })
 
+    it('stops before writing when the user edited the Scenario during save', async () => {
+        const {input, dependencies} = setup()
+        dependencies.isStale = vi.fn(() => true)
+
+        const report = await runSavePipeline(input, dependencies)
+
+        expect(report.success).toBe(false)
+        expect(step(report, 'populateDefaults')?.status).toBe('ok')
+        expect(step(report, 'writeScenario')).toMatchObject({
+            status: 'failed',
+            detail: 'The Scenario changed while it was being saved. Save again to persist the latest edits.'
+        })
+        expect(dependencies.writeFile).not.toHaveBeenCalled()
+        expect(dependencies.validateScenario).not.toHaveBeenCalled()
+    })
+
     it('stops before validation and generators when the Scenario write fails', async () => {
         const {input, dependencies} = setup()
         dependencies.writeFile = vi.fn().mockRejectedValue(new Error('disk full'))

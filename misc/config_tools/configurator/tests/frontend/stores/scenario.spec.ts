@@ -267,11 +267,47 @@ describe('scenario editing guards', () => {
             cpu_affinity: {pcpu: [{pcpu_id: 0, real_time_vcpu: 'y'}]}
         })
 
-        expect(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY)
-            .toEqual([{VM: 'renamed'}, {VM: 'VM1'}])
+        expect(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY.map(policy => policy.VM))
+            .toEqual(['renamed', 'VM1'])
         expect(store.doc.vm[0].cpu_affinity.pcpu[0].real_time_vcpu).toBe('n')
         expect(store.dirty).toBe(true)
         expect(store.revision).toBe(1)
+    })
+
+    it('counts only real form changes as user edits', () => {
+        const store = useScenarioStore()
+        const vm = {
+            '@id': 0,
+            uid: 1,
+            name: 'VM0',
+            load_order: 'PRE_LAUNCHED_VM',
+            vm_type: 'STANDARD_VM'
+        }
+        store.doc = {hv: {}, vm: [vm]}
+
+        store.updateActiveForm(0, JSON.parse(JSON.stringify(vm)))
+        expect(store.userEditRevision).toBe(0)
+
+        store.updateActiveForm(0, {...vm, name: 'VM0_NEW'})
+        expect(store.userEditRevision).toBe(1)
+    })
+
+    it('does not count redundant form refreshes as user edits', () => {
+        const store = useScenarioStore()
+        const vm = {
+            '@id': 0,
+            uid: 1,
+            name: 'VM0',
+            load_order: 'PRE_LAUNCHED_VM',
+            vm_type: 'STANDARD_VM'
+        }
+        store.doc = {hv: {}, vm: [vm]}
+
+        store.renameVm('VM0', 'VM0')
+        expect(store.userEditRevision).toBe(0)
+
+        store.renameVm('VM0', 'VM0_NEW')
+        expect(store.userEditRevision).toBe(1)
     })
 
     it('returns -1 rather than adding a VM without a document', () => {

@@ -1,53 +1,63 @@
 <template>
-
   <Banner>
     <div class="ms-4 ps-3 py-4 text-white d-flex align-items-center">
-      <Icon size="32px" color="#69bfad" @click="back" style="cursor: pointer;">
-        <AngleLeft/>
+      <Icon size="32px" color="#69bfad" @click="back" style="cursor: pointer">
+        <AngleLeft />
       </Icon>
       Working folder: {{ WorkingFolder }}
     </div>
   </Banner>
 
   <b-accordion free>
-
-    <b-accordion-item :visible='showFlag'>
+    <b-accordion-item :visible="showFlag">
       <template #title>
         <div class="d-flex flex-column">
           <div class="p-1 ps-3 fs-4">1. Import a board configuration file</div>
-          <div class="py-2" style="letter-spacing: 0.49px;">
+          <div class="py-2" style="letter-spacing: 0.49px">
             {{ currentBoardFile }}
           </div>
-          <div class="py-2" style="letter-spacing: 0.49px;">
+          <div class="py-2" style="letter-spacing: 0.49px">
             {{ currentBoardManu }}
-            <br/>
+            <br />
             {{ CurrentBoardProd }}
           </div>
         </div>
       </template>
-      <Board :WorkingFolder="WorkingFolder" :board="board" :schemas="schemas"
-             @boardUpdate="boardUpdate"/>
+      <Board
+        :WorkingFolder="WorkingFolder"
+        :board="board"
+        :schemas="schemas"
+        @boardUpdate="boardUpdate"
+      />
     </b-accordion-item>
 
-    <Banner/>
+    <Banner />
 
-    <b-accordion-item :visible='showFlag'>
+    <b-accordion-item :visible="showFlag">
       <template #title>
         <div class="d-flex flex-column">
           <div class="p-1 ps-3 fs-4">2. Create new or import an existing scenario</div>
-          <div class="py-2" style="letter-spacing: 0.49px;">
+          <div class="py-2" style="letter-spacing: 0.49px">
             {{ scenarioHaveData ? 'Current scenario: scenario.xml' : '' }}
           </div>
         </div>
       </template>
-      <Scenario v-if="boardHaveData" :scenario="scenario" :WorkingFolder="WorkingFolder"
-                @scenarioUpdate="scenarioUpdate"/>
+      <Scenario
+        v-if="boardHaveData"
+        :scenario="scenario"
+        :WorkingFolder="WorkingFolder"
+        @scenarioUpdate="scenarioUpdate"
+      />
     </b-accordion-item>
     <Banner>
       <div style="position: relative">
-        <SaveScenario v-model:show-modal="showTotalMessageFlag" :total-msg="totalMsg"/>
-        <button type="button" :disabled="!scenarioHaveData || saving" class="wel-btn btn btn-primary btn-lg SaveButton"
-                @click="saveScenario">
+        <SaveScenario v-model:show-modal="showTotalMessageFlag" :total-msg="totalMsg" />
+        <button
+          type="button"
+          :disabled="!scenarioHaveData || saving"
+          class="wel-btn btn btn-primary btn-lg SaveButton"
+          @click="saveScenario"
+        >
           Save Scenario and Launch Scripts
         </button>
       </div>
@@ -60,14 +70,14 @@
         </div>
       </template>
 
-      <div v-if="scenarioHaveData">
+      <div v-if="scenarioHaveData" :class="{ 'config-editor-saving': saving }" :aria-busy="saving">
         <div class="p-4">
           <TabBox
-              :scenario="scenario"
-              :activeVMID="activeVMID"
-              :errors="errors"
-              @tabActive="switchTab"
-              @addVM="addVM"
+            :scenario="scenario"
+            :activeVMID="activeVMID"
+            :errors="errors"
+            @tabActive="switchTab"
+            @addVM="addVM"
           />
         </div>
         <div v-if="errors.hasOwnProperty(activeVMID)">
@@ -77,47 +87,45 @@
         </div>
         <div class="p-4">
           <ConfigForm
-              :key="(activeVMID===-1?'HV':`VM${activeVMID}`)+'ConfigForm'"
-              :currentActiveVMID="activeVMID"
-              :currentFormSchema="currentFormSchema"
-              :currentFormData="currentFormData"
-              ref="ConfigForm"
-
-              @deleteVM="deleteVM"
-              @scenarioConfigFormDataUpdate="scenarioConfigFormDataUpdate"
-              @vmNameChange="vmNameChange"
-              @updateCpuAffinity="updateCpuAffinity"
+            :key="(activeVMID === -1 ? 'HV' : `VM${activeVMID}`) + 'ConfigForm'"
+            :currentActiveVMID="activeVMID"
+            :currentFormSchema="currentFormSchema"
+            :currentFormData="currentFormData"
+            ref="ConfigForm"
+            @deleteVM="deleteVM"
+            @scenarioConfigFormDataUpdate="scenarioConfigFormDataUpdate"
+            @vmNameChange="vmNameChange"
+            @updateCpuAffinity="updateCpuAffinity"
           />
         </div>
       </div>
-
     </b-accordion-item>
   </b-accordion>
 </template>
 
 <script>
-import _ from 'lodash';
-import {Icon} from "@vicons/utils";
-import {AngleLeft} from "@vicons/fa";
-import {mapStores} from 'pinia';
-import Banner from '../../components/common/Banner.vue';
-import Board from "./board/Board.vue";
-import Scenario from "./scenario/Scenario.vue";
-import TabBox from "./editor/TabBox.vue";
-import ConfigForm from "./editor/ConfigForm.vue";
-import SaveScenario from "./scenario/SaveScenario.vue";
+import _ from 'lodash'
+import { Icon } from '@vicons/utils'
+import { AngleLeft } from '@vicons/fa'
+import { mapStores } from 'pinia'
+import Banner from '../../components/common/Banner.vue'
+import Board from './board/Board.vue'
+import Scenario from './scenario/Scenario.vue'
+import TabBox from './editor/TabBox.vue'
+import ConfigForm from './editor/ConfigForm.vue'
+import SaveScenario from './scenario/SaveScenario.vue'
 
-import {convertScenarioToXML} from "../../domain/scenario";
-import {mapErrors} from "../../domain/validation/mapErrors";
-import {useScenarioStore} from "../../stores/scenario";
-import {useValidationStore} from "../../stores/validation";
+import { convertScenarioToXML } from '../../domain/scenario'
+import { mapErrors } from '../../domain/validation/mapErrors'
+import { useScenarioStore } from '../../stores/scenario'
+import { useValidationStore } from '../../stores/validation'
 
 export default {
-  name: "Config",
-  components: {SaveScenario,ConfigForm, TabBox, Scenario, Icon, Board, Banner, AngleLeft},
+  name: 'Config',
+  components: { SaveScenario, ConfigForm, TabBox, Scenario, Icon, Board, Banner, AngleLeft },
   props: {
-    WorkingFolder: {type: String},
-    isNewConfig: {type: String}
+    WorkingFolder: { type: String },
+    isNewConfig: { type: String },
   },
   beforeMount() {
     // Clear the previous workspace before this component's children mount and
@@ -134,9 +142,9 @@ export default {
       currentBoardManu: '',
       CurrentBoardProd: '',
       showFlag: false,
-      totalMsg: "",
+      totalMsg: '',
       showTotalMessageFlag: false,
-      saving: false
+      saving: false,
     }
   },
   computed: {
@@ -156,7 +164,7 @@ export default {
       },
       set(vmid) {
         this.scenarioStore.activeVmId = vmid
-      }
+      },
     },
     currentFormSchema() {
       return this.scenarioStore.activeSchema || {}
@@ -168,11 +176,11 @@ export default {
       return this.validationStore.errors
     },
     scenarioHaveData() {
-      return !_.isEmpty(this.scenario);
+      return !_.isEmpty(this.scenario)
     },
     boardHaveData() {
-      return !_.isEmpty(this.board);
-    }
+      return !_.isEmpty(this.board)
+    },
   },
   methods: {
     back() {
@@ -200,7 +208,7 @@ export default {
       if (this.scenarioStore.doc !== scenarioData) {
         await this.scenarioStore.importScenario(scenarioData)
       }
-      this.showFlag = false;
+      this.showFlag = false
     },
     switchTab(tabVMID) {
       this.scenarioStore.setActiveVm(tabVMID)
@@ -223,7 +231,8 @@ export default {
       const isServiceVM = vmConfigCurrent['load_order'] === 'SERVICE_VM'
       let msg
       if (isServiceVM) {
-        msg = "Post-launched VMs require the Service VM. If you proceed, all post-launched VMs and their settings will also be deleted. Are you sure you want to proceed?"
+        msg =
+          'Post-launched VMs require the Service VM. If you proceed, all post-launched VMs and their settings will also be deleted. Are you sure you want to proceed?'
       } else {
         let vmName = vmConfigCurrent.name
         msg = `Delete this virtual machine? ${vmName}\n\nThe associated launch script will also be deleted if it exists.`
@@ -240,21 +249,28 @@ export default {
       this.scenarioStore.renameVm(oldname, newname)
     },
     updateCpuAffinity(vmid) {
-      const vm = this.scenario.vm.find(vmConfig => vmConfig['@id'] === vmid)
+      const vm = this.scenario.vm.find((vmConfig) => vmConfig['@id'] === vmid)
       if (vm) {
         this.scenarioStore.updateActiveForm(vmid, vm)
       }
     },
     confirmVmName() {
-      let vmNameArr = []
-      for (let i = 0; i < this.scenario.vm.length; i++) {
-        vmNameArr.push(this.scenario.vm[i].name)
+      const vmNameArr = (this.scenario.vm || []).map((vm) => String(vm.name ?? '').trim())
+      for (const name of vmNameArr) {
+        if (name === '') {
+          return (
+            'Every VM needs a non-empty name before generating configuration artifacts. ' +
+            'Please give each VM a unique name.'
+          )
+        }
       }
-      vmNameArr.sort()
-      for (let i = 0; i < vmNameArr.length - 1; i++) {
-        if (vmNameArr[i] === vmNameArr[i + 1]) {
-          return `Multiple VMs have the same name: ${vmNameArr[i]}. ` +
-              "Make sure each VM has a unique name before generating configuration artifacts."
+      const sorted = [...vmNameArr].sort()
+      for (let i = 0; i < sorted.length - 1; i++) {
+        if (sorted[i] === sorted[i + 1]) {
+          return (
+            `Multiple VMs have the same name: ${sorted[i]}. ` +
+            'Make sure each VM has a unique name before generating configuration artifacts.'
+          )
         }
       }
       return false
@@ -265,25 +281,25 @@ export default {
       return this.totalMsg
     },
     scenarioToXML(scenarioData) {
-      return convertScenarioToXML({"acrn-config": scenarioData})
+      return convertScenarioToXML({ 'acrn-config': scenarioData })
     },
     translateErrors(errors, scenarioData) {
       return mapErrors(errors, scenarioData)
     },
     formatSaveReport(report) {
       const msg = [
-        "Scenario xml saved\n",
-        "Settings validated\n",
-        "Document config_summary.rst generated\n",
-        "Launch scripts generated\n"
+        'Scenario xml saved\n',
+        'Settings validated\n',
+        'Document config_summary.rst generated\n',
+        'Launch scripts generated\n',
       ]
       const errmsg = [
-        "Scenario xml save failed\n",
-        "Settings validate failed\n",
-        "Document config_summary.rst generation failed\n",
-        "Launch scripts generation failed\n"
+        'Scenario xml save failed\n',
+        'Settings validate failed\n',
+        'Document config_summary.rst generation failed\n',
+        'Launch scripts generation failed\n',
       ]
-      const status = id => report.steps.find(step => step.id === id)?.status
+      const status = (id) => report.steps.find((step) => step.id === id)?.status
       let stepDone = 0
       if (status('writeScenario') === 'ok') {
         stepDone = 1
@@ -294,8 +310,12 @@ export default {
       if (stepDone === 2 && status('configSummary') === 'ok') {
         stepDone = 3
       }
-      if (stepDone === 3 && report.needSaveLaunchScript &&
-          status('launchScripts') === 'ok' && status('pruneStaleScripts') === 'ok') {
+      if (
+        stepDone === 3 &&
+        report.needSaveLaunchScript &&
+        status('launchScripts') === 'ok' &&
+        status('pruneStaleScripts') === 'ok'
+      ) {
         stepDone = 4
       }
 
@@ -303,7 +323,7 @@ export default {
         return `${msg.slice(0, stepDone).join('')} \nAll files successfully saved to your working folder ${this.WorkingFolder}`
       }
 
-      console.log("error" + report.error)
+      console.log('error' + report.error)
       const totalMsgLength = report.needSaveLaunchScript ? msg.length : msg.length - 1
       let outmsg = ''
       for (let i = 0; i < stepDone; i++) {
@@ -312,7 +332,8 @@ export default {
       for (let i = stepDone; i < totalMsgLength; i++) {
         outmsg += errmsg[i]
       }
-      const detail = report.error instanceof Error && report.error.message !== "validation failed"
+      const detail =
+        report.error instanceof Error && report.error.message !== 'validation failed'
           ? `\n${report.error.message}\n`
           : ''
       return `${outmsg}${detail} \n Please check your configuration`
@@ -322,7 +343,7 @@ export default {
         return this.totalMsg
       }
       if (_.isEmpty(this.scenario.vm)) {
-        return this.showSaveError("Please add at least one VM")
+        return this.showSaveError('Please add at least one VM')
       }
       const vmNameError = this.confirmVmName()
 
@@ -336,17 +357,20 @@ export default {
         this.showTotalMessageFlag = true
       }
       return this.totalMsg
-    }
-  }
+    },
+  },
 }
 </script>
 
 <style scoped>
+.config-editor-saving {
+  pointer-events: none;
+  opacity: 0.6;
+}
 .SaveButton {
   position: absolute;
   right: 1rem;
   top: 64px;
   z-index: 5;
 }
-
 </style>

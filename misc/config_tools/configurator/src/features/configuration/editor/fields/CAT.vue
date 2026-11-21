@@ -7,12 +7,15 @@
       <!-- Recreate the controls after programmatic changes: WebKit can retain
          the checked state of a Bootstrap checkbox whose click was prevented. -->
       <b-form-checkbox
-          :key="'RDT-'+RDT_ENABLED"
-          :model-value="RDT_ENABLED" :value="'y'" :uncheckedValue="'n'"
-          @click="(event)=>checkboxController('RDT_ENABLED',event)">
+        :key="'RDT-' + RDT_ENABLED"
+        :model-value="RDT_ENABLED"
+        :value="'y'"
+        :uncheckedValue="'n'"
+        @click="(event) => checkboxController('RDT_ENABLED', event)"
+      >
         <n-popover trigger="hover" placement="top-start">
           <template #trigger>
-            <IconInfo/>
+            <IconInfo />
           </template>
           <span v-html="this.RDTType.properties.RDT_ENABLED.description"></span>
         </n-popover>
@@ -20,26 +23,32 @@
       </b-form-checkbox>
       <div class="d-flex flex-column gap-2 ps-3 pb-3">
         <b-form-checkbox
-            :key="'CDP-'+CDP_ENABLED"
-            :model-value="CDP_ENABLED" :value="'y'" :uncheckedValue="'n'"
-            :disabled="VCAT_ENABLED==='y'"
-            @click="(event)=>checkboxController('CDP_ENABLED',event)">
+          :key="'CDP-' + CDP_ENABLED"
+          :model-value="CDP_ENABLED"
+          :value="'y'"
+          :uncheckedValue="'n'"
+          :disabled="VCAT_ENABLED === 'y'"
+          @click="(event) => checkboxController('CDP_ENABLED', event)"
+        >
           <n-popover trigger="hover" placement="top-start">
             <template #trigger>
-              <IconInfo/>
+              <IconInfo />
             </template>
             <span v-html="this.RDTType.properties.CDP_ENABLED.description"></span>
           </n-popover>
           Code and Data Prioritization
         </b-form-checkbox>
         <b-form-checkbox
-            :key="'VCAT-'+VCAT_ENABLED"
-            :model-value="VCAT_ENABLED" :value="'y'" :uncheckedValue="'n'"
-            :disabled="CDP_ENABLED==='y'"
-            @click="(event)=>checkboxController('VCAT_ENABLED',event)">
+          :key="'VCAT-' + VCAT_ENABLED"
+          :model-value="VCAT_ENABLED"
+          :value="'y'"
+          :uncheckedValue="'n'"
+          :disabled="CDP_ENABLED === 'y'"
+          @click="(event) => checkboxController('VCAT_ENABLED', event)"
+        >
           <n-popover trigger="hover" placement="top-start">
             <template #trigger>
-              <IconInfo/>
+              <IconInfo />
             </template>
             <span v-html="this.RDTType.properties.VCAT_ENABLED.description"></span>
           </n-popover>
@@ -51,20 +60,29 @@
     <div class="py-3" v-if="CAT_INFO.errorMsg">
       <span v-html="CAT_INFO.errorMsg"></span>
     </div>
-    <div class="py-4" v-for="(CACHE_ALLOCATION,index) in CAT_INFO.regions" v-if="RDT_ENABLED==='y'">
-      <p v-if="showInstruction(CACHE_ALLOCATION.level,index) ">
-        Drag the ends of the boxes to cover the cache chunks you want to allocate to specific VMs. If you have a
-        real-time
-        VM,ensure its cache chunks do not overlap with any other VM's cache chunks.
+    <div
+      class="py-4"
+      v-for="(CACHE_ALLOCATION, index) in CAT_INFO.regions"
+      v-if="RDT_ENABLED === 'y'"
+    >
+      <p v-if="showInstruction(CACHE_ALLOCATION.level, index)">
+        Drag the ends of the boxes to cover the cache chunks you want to allocate to specific VMs.
+        If you have a real-time VM,ensure its cache chunks do not overlap with any other VM's cache
+        chunks.
       </p>
       <div class="d-flex justify-content-between py-2 align-items-center">
         <text>
-          L{{ CACHE_ALLOCATION.level }} Cache Allocation Technology {{
-            CAT_INFO.summary[CACHE_ALLOCATION.level].count > 1 ? ' Module ' + CAT_INFO.summary[CACHE_ALLOCATION.level.toString()][CACHE_ALLOCATION.id] : ''
+          L{{ CACHE_ALLOCATION.level }} Cache Allocation Technology
+          {{
+            CAT_INFO.summary[CACHE_ALLOCATION.level].count > 1
+              ? ' Module ' +
+                CAT_INFO.summary[CACHE_ALLOCATION.level.toString()][CACHE_ALLOCATION.id]
+              : ''
           }}
-          (requires CPU affinity to cores {{
-            Math.min(...CACHE_ALLOCATION.processors)
-          }}~{{ Math.max(...CACHE_ALLOCATION.processors) }} in each desired VM)
+          (requires CPU affinity to cores {{ Math.min(...CACHE_ALLOCATION.processors) }}~{{
+            Math.max(...CACHE_ALLOCATION.processors)
+          }}
+          in each desired VM)
         </text>
         <b-button @click="setDefaultClosMask(CACHE_ALLOCATION)">
           Apply basic real-time defaults
@@ -76,20 +94,22 @@
           <div style="min-height: 36px">
             <!-- for align right -->
           </div>
-          <div v-for="(POLICY,index) in CACHE_ALLOCATION.data.RTCore">
-            <div v-if="index===0">Real-time</div>
+          <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.RTCore">
+            <div v-if="index === 0">Real-time</div>
             <text>
-              {{ POLICY.VM }} vCPU {{ POLICY.VCPU }}{{ POLICY.TYPE === 'Unified' ? '' : "_" + POLICY.TYPE }}
+              {{ POLICY.VM }} vCPU {{ POLICY.VCPU
+              }}{{ POLICY.TYPE === 'Unified' ? '' : '_' + POLICY.TYPE }}
             </text>
           </div>
-          <div v-for="(POLICY,index) in CACHE_ALLOCATION.data.Standard">
-            <div v-if="index===0">Standard</div>
+          <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.Standard">
+            <div v-if="index === 0">Standard</div>
             <text>
-              {{ POLICY.VM }} vCPU {{ POLICY.VCPU }}{{ POLICY.TYPE === 'Unified' ? '' : "_" + POLICY.TYPE }}
+              {{ POLICY.VM }} vCPU {{ POLICY.VCPU
+              }}{{ POLICY.TYPE === 'Unified' ? '' : '_' + POLICY.TYPE }}
             </text>
           </div>
-          <div v-for="(POLICY,index) in CACHE_ALLOCATION.data.VCAT">
-            <div v-if="index===0">Virtual CAT</div>
+          <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.VCAT">
+            <div v-if="index === 0">Virtual CAT</div>
             <text>
               {{ POLICY.VM }}
             </text>
@@ -98,72 +118,70 @@
         <div class="flex-grow-1">
           <div class="d-flex rightTitle">
             <!--right title-->
-            <div v-for="n in CACHE_ALLOCATION.capacity_mask_length" class="chunkTitle"
-                 :style="{width: (100/(CACHE_ALLOCATION.capacity_mask_length))+'%'}"
+            <div
+              v-for="n in CACHE_ALLOCATION.capacity_mask_length"
+              class="chunkTitle"
+              :style="{ width: 100 / CACHE_ALLOCATION.capacity_mask_length + '%' }"
             >
               chunk{{ CACHE_ALLOCATION.capacity_mask_length - n }}
             </div>
           </div>
           <div>
             <!--right table-->
-            <div v-for="(POLICY,index) in CACHE_ALLOCATION.data.RTCore">
-              <div class="policyDisabledBlock"
-                   v-if="index===0"></div>
+            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.RTCore">
+              <div class="policyDisabledBlock" v-if="index === 0"></div>
               <HexBlockRangeSelector
-                  :model-value="POLICY.CLOS_MASK"
-                  @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
-                  :isVcat="false"
-                  :max="CACHE_ALLOCATION.capacity_mask_length"
+                :model-value="POLICY.CLOS_MASK"
+                @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
+                :isVcat="false"
+                :max="CACHE_ALLOCATION.capacity_mask_length"
               />
             </div>
-            <div v-for="(POLICY,index) in CACHE_ALLOCATION.data.Standard">
-              <div class="policyDisabledBlock"
-                   v-if="index===0"></div>
+            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.Standard">
+              <div class="policyDisabledBlock" v-if="index === 0"></div>
               <HexBlockRangeSelector
-                  :model-value="POLICY.CLOS_MASK"
-                  @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
-                  :isVcat="false"
-                  :max="CACHE_ALLOCATION.capacity_mask_length"
+                :model-value="POLICY.CLOS_MASK"
+                @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
+                :isVcat="false"
+                :max="CACHE_ALLOCATION.capacity_mask_length"
               />
             </div>
-            <div v-for="(POLICY,index) in CACHE_ALLOCATION.data.VCAT">
-              <div class="policyDisabledBlock"
-                   v-if="index===0"></div>
+            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.VCAT">
+              <div class="policyDisabledBlock" v-if="index === 0"></div>
               <HexBlockRangeSelector
-                  :model-value="POLICY.CLOS_MASK"
-                  @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
-                  :isVcat="true"
-                  :max="CACHE_ALLOCATION.capacity_mask_length"
+                :model-value="POLICY.CLOS_MASK"
+                @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
+                :isVcat="true"
+                :max="CACHE_ALLOCATION.capacity_mask_length"
               />
             </div>
           </div>
           <div class="pt-4 ps-2">
-            Note: each chunk is {{ CACHE_ALLOCATION.cache_size / CACHE_ALLOCATION.capacity_mask_length / 1024 }}KB
+            Note: each chunk is
+            {{ CACHE_ALLOCATION.cache_size / CACHE_ALLOCATION.capacity_mask_length / 1024 }}KB
           </div>
         </div>
-
       </div>
     </div>
   </div>
 </template>
 
 <script>
-import _ from "lodash";
-import {vueUtils, fieldProps} from "@lljj/vue3-form-naive";
-import HexBlockRangeSelector from "./CAT/HexBlockRangeSelector.vue";
-import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue';
-import {mapStores} from "pinia";
-import {useScenarioStore} from "../../../../stores/scenario";
+import _ from 'lodash'
+import { vueUtils, fieldProps } from '@lljj/vue3-form-naive'
+import HexBlockRangeSelector from './CAT/HexBlockRangeSelector.vue'
+import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue'
+import { mapStores } from 'pinia'
+import { useScenarioStore } from '../../../../stores/scenario'
 
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // noinspection JSUnresolvedVariable
 export default {
-  name: "CAT",
-  components: {HexBlockRangeSelector, IconInfo},
+  name: 'CAT',
+  components: { HexBlockRangeSelector, IconInfo },
   props: {
-    ...fieldProps
+    ...fieldProps,
   },
   computed: {
     ...mapStores(useScenarioStore),
@@ -186,7 +204,7 @@ export default {
         errorMsg: null,
         regions: [],
         summary: {},
-        switches: {RDT_ENABLED: 'n', CDP_ENABLED: 'n', VCAT_ENABLED: 'n'},
+        switches: { RDT_ENABLED: 'n', CDP_ENABLED: 'n', VCAT_ENABLED: 'n' },
       },
       RDTType: this.rootSchema.definitions['RDTType'],
       InstructionLocation: {},
@@ -212,7 +230,7 @@ export default {
       if (!(level in this.InstructionLocation)) {
         this.InstructionLocation[level] = index
       }
-      return this.InstructionLocation[level]===index
+      return this.InstructionLocation[level] === index
     },
     boardUpdate() {
       this.updateCatInfo()
@@ -221,13 +239,13 @@ export default {
       // prevent default event
       event.preventDefault()
       event.stopPropagation()
-      let oldValue = this.formDataProxy(name);
-      let newValue = oldValue === 'y' ? 'n' : 'y';
+      let oldValue = this.formDataProxy(name)
+      let newValue = oldValue === 'y' ? 'n' : 'y'
       const operationRevision = ++this.catOperationRevision
       if (newValue === 'y') {
         wait(50).then(() => {
           if (operationRevision === this.catOperationRevision) {
-            this.formDataProxy(name, newValue, true);
+            this.formDataProxy(name, newValue, true)
           }
         })
         return
@@ -235,36 +253,36 @@ export default {
 
       // newValue === 'n'
       // show confirm dialog to confirm disable CAT feature
-      let message = "Deselecting Cache Allocation Technology, " +
-          "Code and Data Prioritization, or Virtual Cache Allocation Technology will remove any prior configurations. " +
-          "To see your current configuration, go to the Hypervisor’s Advanced tab, " +
-          "Memory Isolation for Performance section.\n\n" +
-          "Are you sure you want to continue?";
+      let message =
+        'Deselecting Cache Allocation Technology, ' +
+        'Code and Data Prioritization, or Virtual Cache Allocation Technology will remove any prior configurations. ' +
+        'To see your current configuration, go to the Hypervisor’s Advanced tab, ' +
+        'Memory Isolation for Performance section.\n\n' +
+        'Are you sure you want to continue?'
       // noinspection JSUnresolvedFunction
-      this.$platform.dialog.confirm(message)
-          .then((confirmed) => {
-            if (operationRevision === this.catOperationRevision) {
-              this.formDataProxy(name, confirmed ? newValue : oldValue, true)
-            }
-          })
+      this.$platform.dialog.confirm(message).then((confirmed) => {
+        if (operationRevision === this.catOperationRevision) {
+          this.formDataProxy(name, confirmed ? newValue : oldValue, true)
+        }
+      })
     },
     formDataProxy(name, data = null, update = false) {
       let path = {
-        'RDT_ENABLED': 'FEATURES.RDT.RDT_ENABLED',
-        'CDP_ENABLED': 'FEATURES.RDT.CDP_ENABLED',
-        'VCAT_ENABLED': 'FEATURES.RDT.VCAT_ENABLED',
+        RDT_ENABLED: 'FEATURES.RDT.RDT_ENABLED',
+        CDP_ENABLED: 'FEATURES.RDT.CDP_ENABLED',
+        VCAT_ENABLED: 'FEATURES.RDT.VCAT_ENABLED',
       }[name]
 
       // check parent node exists
-      let oldValue = vueUtils.getPathVal(this.rootFormData, path);
+      let oldValue = vueUtils.getPathVal(this.rootFormData, path)
       if (oldValue === undefined) {
-        let t = path.split('.');
-        let parentPath = t.splice(0, t.length - 1).join('.');
+        let t = path.split('.')
+        let parentPath = t.splice(0, t.length - 1).join('.')
         if (!vueUtils.getPathVal(this.rootFormData, parentPath)) {
-          vueUtils.setPathVal(this.rootFormData, parentPath, {});
+          vueUtils.setPathVal(this.rootFormData, parentPath, {})
         }
         // set to checkbox default value
-        vueUtils.setPathVal(this.rootFormData, path, 'n');
+        vueUtils.setPathVal(this.rootFormData, path, 'n')
       }
       // if data is not empty, set value
       if (data !== null) {
@@ -275,22 +293,22 @@ export default {
           switch (name) {
             case 'RDT_ENABLED':
               if (data === 'n') {
-                this.formDataProxy('CDP_ENABLED', 'n');
-                this.formDataProxy('VCAT_ENABLED', 'n');
+                this.formDataProxy('CDP_ENABLED', 'n')
+                this.formDataProxy('VCAT_ENABLED', 'n')
               }
-              break;
+              break
             case 'CDP_ENABLED':
               if (data === 'y') {
-                this.formDataProxy('RDT_ENABLED', 'y');
-                this.formDataProxy('VCAT_ENABLED', 'n');
+                this.formDataProxy('RDT_ENABLED', 'y')
+                this.formDataProxy('VCAT_ENABLED', 'n')
               }
-              break;
+              break
             case 'VCAT_ENABLED':
               if (data === 'y') {
-                this.formDataProxy('RDT_ENABLED', 'y');
-                this.formDataProxy('CDP_ENABLED', 'n');
+                this.formDataProxy('RDT_ENABLED', 'y')
+                this.formDataProxy('CDP_ENABLED', 'n')
               }
-              break;
+              break
           }
           // do update
           this.updateCatInfo()
@@ -300,24 +318,39 @@ export default {
     },
     setDefaultClosMask(CACHE_REGION) {
       if (CACHE_REGION.data.RTCore.length === 0) {
-        return;
+        return
       }
-      if (CACHE_REGION.capacity_mask_length < (CACHE_REGION.data.RTCore.length + 1)) {
-        alert('Can\'t generate default settings for this region(due to too many realtime cpu)')
-        return;
+      if (CACHE_REGION.capacity_mask_length < CACHE_REGION.data.RTCore.length + 1) {
+        alert("Can't generate default settings for this region(due to too many realtime cpu)")
+        return
       }
       for (let policyIndex = 0; policyIndex < CACHE_REGION.data.RTCore.length; policyIndex++) {
         const policy = CACHE_REGION.data.RTCore[policyIndex]
-        this.setClosMask(CACHE_REGION, policy, '0x' + parseInt(
-            '0'.repeat(policyIndex) + '1' + '0'.repeat(CACHE_REGION.capacity_mask_length - policyIndex - 1),
-            2).toString(16))
+        this.setClosMask(
+          CACHE_REGION,
+          policy,
+          '0x' +
+            parseInt(
+              '0'.repeat(policyIndex) +
+                '1' +
+                '0'.repeat(CACHE_REGION.capacity_mask_length - policyIndex - 1),
+              2
+            ).toString(16)
+        )
       }
 
       for (let policyIndex = 0; policyIndex < CACHE_REGION.data.Standard.length; policyIndex++) {
         const policy = CACHE_REGION.data.Standard[policyIndex]
-        this.setClosMask(CACHE_REGION, policy, '0x' + parseInt(
-            '0'.repeat(CACHE_REGION.data.RTCore.length) + '1'.repeat(CACHE_REGION.capacity_mask_length - CACHE_REGION.data.RTCore.length),
-            2).toString(16));
+        this.setClosMask(
+          CACHE_REGION,
+          policy,
+          '0x' +
+            parseInt(
+              '0'.repeat(CACHE_REGION.data.RTCore.length) +
+                '1'.repeat(CACHE_REGION.capacity_mask_length - CACHE_REGION.data.RTCore.length),
+              2
+            ).toString(16)
+        )
       }
     },
     setClosMask(CACHE_REGION, POLICY, CLOS_MASK) {
@@ -325,7 +358,7 @@ export default {
     },
     updateCatInfo() {
       this.scenarioStore.correctCatSwitches()
-      const view = this.scenarioStore.getCatView() || {errorMsg: null, regions: [], summary: {}}
+      const view = this.scenarioStore.getCatView() || { errorMsg: null, regions: [], summary: {} }
       this.CAT_INFO = {
         ...view,
         switches: {
@@ -334,9 +367,9 @@ export default {
           VCAT_ENABLED: this.formDataProxy('VCAT_ENABLED'),
         },
       }
-      this.InstructionLocation={}
-    }
-  }
+      this.InstructionLocation = {}
+    },
+  },
 }
 </script>
 
@@ -362,7 +395,7 @@ export default {
 }
 
 .rightTitle {
-  background: #4A6AAA;
+  background: #4a6aaa;
   color: white;
   text-align: center;
   font-size: 12px;
@@ -371,7 +404,7 @@ export default {
 .policyDisabledBlock {
   height: 33px;
   width: 100%;
-  background: #bfbfbf
+  background: #bfbfbf;
 }
 
 /*noinspection CssUnusedSymbol*/

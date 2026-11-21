@@ -1,13 +1,13 @@
-import type {PyodideRuntime} from "./client";
+import type { PyodideRuntime } from './client'
 
 export default async function bootstrapPyodide(): Promise<PyodideRuntime> {
-    // @ts-ignore -- this browser module is staged under Vite public at build time.
-    const {loadPyodide} = await import(/* @vite-ignore */ '/third-party/pyodide/pyodide.mjs');
-    const pyodide = await loadPyodide({
-        indexURL: '/third-party/pyodide/'
-    });
-    await pyodide.loadPackage(['micropip', 'lxml', 'beautifulsoup4']);
-    await pyodide.runPythonAsync(`
+  // @ts-ignore -- this browser module is staged under Vite public at build time.
+  const { loadPyodide } = await import(/* @vite-ignore */ '/third-party/pyodide/pyodide.mjs')
+  const pyodide = await loadPyodide({
+    indexURL: '/third-party/pyodide/',
+  })
+  await pyodide.loadPackage(['micropip', 'lxml', 'beautifulsoup4'])
+  await pyodide.runPythonAsync(`
         import inspect
         import micropip
 
@@ -55,13 +55,13 @@ export default async function bootstrapPyodide(): Promise<PyodideRuntime> {
             '/third-party/acrn_configurator_engine-0.1.0-py3-none-any.whl',
             deps=False
         )
-    `);
+    `)
 
-    const version = pyodide.runPython(`
+  const version = pyodide.runPython(`
         import sys
         sys.version
-    `);
-    console.log(version);
+    `)
+  console.log(version)
 
-    return pyodide;
+  return pyodide
 }

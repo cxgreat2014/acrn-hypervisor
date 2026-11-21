@@ -1,26 +1,32 @@
 <template>
   <div style="position: relative">
     <b-button
-        variant="primary"
-        size="lg"
-        class="deleteVM"
-        @click="deleteVM"
-        :class="{'d-none':currentActiveVMID===-1}"
+      variant="primary"
+      size="lg"
+      class="deleteVM"
+      @click="deleteVM"
+      :class="{ 'd-none': currentActiveVMID === -1 }"
     >
       <Icon>
-        <Minus/>
+        <Minus />
       </Icon>
       Delete VM
     </b-button>
   </div>
 
   <div class="abTabs">
-    <div class="bTab" @click="this.currentFormMode='BasicConfigType'"
-         :class="{Active:this.currentFormMode==='BasicConfigType'}">
+    <div
+      class="bTab"
+      @click="this.currentFormMode = 'BasicConfigType'"
+      :class="{ Active: this.currentFormMode === 'BasicConfigType' }"
+    >
       Basic Parameters
     </div>
-    <div class="aTab" @click="this.currentFormMode='AdvancedConfigType'"
-         :class="{Active:this.currentFormMode==='AdvancedConfigType'}">
+    <div
+      class="aTab"
+      @click="this.currentFormMode = 'AdvancedConfigType'"
+      :class="{ Active: this.currentFormMode === 'AdvancedConfigType' }"
+    >
       Advanced Parameters
     </div>
   </div>
@@ -30,12 +36,16 @@
       are required fields
     </div>
     <VueForm
-        :key="(currentActiveVMID===-1?'HV':`VM${currentActiveVMID}`)+currentFormMode+'ConfigForm'"
-        :model-value="currentFormData"
-        :form-props="formProps"
-        :ui-schema="uiSchema"
-        :schema="currentFormSchema[currentFormMode]"
-        @change="dataChange"
+      :key="
+        (currentActiveVMID === -1 ? 'HV' : `VM${currentActiveVMID}`) +
+        currentFormMode +
+        'ConfigForm'
+      "
+      :model-value="currentFormData"
+      :form-props="formProps"
+      :ui-schema="uiSchema"
+      :schema="currentFormSchema[currentFormMode]"
+      @change="dataChange"
     >
       <template></template>
     </VueForm>
@@ -43,101 +53,101 @@
 </template>
 
 <script>
-import VueForm, {i18n} from "@lljj/vue3-form-naive"
-import {Icon} from "@vicons/utils";
-import {Minus} from "@vicons/fa"
-import localizeEn from 'ajv-i18n/localize/en';
-import IVSHMEM_REGION from "./fields/IVSHMEM_REGION.vue";
-import cpu_affinity from "./fields/cpu_affinity.vue";
-import VUART from "./fields/VUART.vue";
-import Network from "./fields/Network.vue";
-import Console from "./fields/Console.vue";
-import Input from "./fields/Input.vue";
-import CAT from "./fields/CAT.vue";
-import GPU from "./fields/GPU.vue";
+import VueForm, { i18n } from '@lljj/vue3-form-naive'
+import { Icon } from '@vicons/utils'
+import { Minus } from '@vicons/fa'
+import localizeEn from 'ajv-i18n/localize/en'
+import IVSHMEM_REGION from './fields/IVSHMEM_REGION.vue'
+import cpu_affinity from './fields/cpu_affinity.vue'
+import VUART from './fields/VUART.vue'
+import Network from './fields/Network.vue'
+import Console from './fields/Console.vue'
+import Input from './fields/Input.vue'
+import CAT from './fields/CAT.vue'
+import GPU from './fields/GPU.vue'
 
-i18n.useLocal(localizeEn);
+i18n.useLocal(localizeEn)
 
 export default {
-  name: "ConfigForm",
-  components: {Icon, Minus, VueForm, CAT, VUART, cpu_affinity, IVSHMEM_REGION},
+  name: 'ConfigForm',
+  components: { Icon, Minus, VueForm, CAT, VUART, cpu_affinity, IVSHMEM_REGION },
   emits: ['scenarioConfigFormDataUpdate', 'deleteVM', 'vmNameChange', 'updateCpuAffinity'],
   props: {
-    currentActiveVMID: {type: Number},
-    currentFormSchema: {type: Object},
-    currentFormData: {type: Object}
+    currentActiveVMID: { type: Number },
+    currentFormSchema: { type: Object },
+    currentFormData: { type: Object },
   },
   data() {
     return {
       vmNameCache: '',
       currentFormMode: 'BasicConfigType',
       formProps: {
-        "inline": false,
-        "inlineFooter": false,
-        "labelPosition": "left",
-        "labelWidth": "300px",
-        "labelSuffix": "："
+        inline: false,
+        inlineFooter: false,
+        labelPosition: 'left',
+        labelWidth: '300px',
+        labelSuffix: '：',
       },
       uiSchema: {
-        "virtio_devices": {
-          "network": {
-            "ui:title": "",
+        virtio_devices: {
+          network: {
+            'ui:title': '',
             'ui:field': Network,
           },
-          "console": {
-            "ui:title": "",
+          console: {
+            'ui:title': '',
             'ui:field': Console,
           },
-          "input": {
-            "ui:title": "",
+          input: {
+            'ui:title': '',
             'ui:field': Input,
           },
-          "gpu": {
-            "ui:title": "",
-            "ui:field": GPU,
+          gpu: {
+            'ui:title': '',
+            'ui:field': GPU,
           },
         },
-        "cpu_affinity": {
-          'ui:field': cpu_affinity
+        cpu_affinity: {
+          'ui:field': cpu_affinity,
         },
         CACHE_REGION: {
-          "ui:field": CAT
+          'ui:field': CAT,
         },
-        "FEATURES": {
-          "IVSHMEM": {
-            "ui:title": "InterVM shared memory",
-            "IVSHMEM_REGION": {
-              "ui:title": "",
-              "ui:sortable": false,
-              "ui:field": IVSHMEM_REGION,
-            }
-          }
+        FEATURES: {
+          IVSHMEM: {
+            'ui:title': 'InterVM shared memory',
+            IVSHMEM_REGION: {
+              'ui:title': '',
+              'ui:sortable': false,
+              'ui:field': IVSHMEM_REGION,
+            },
+          },
         },
-        "vuart_connections": {
-          "ui:title": "InterVM Virtual UART Connection",
-          "vuart_connection": {
-            "ui:sortable": false,
-            "ui:field": VUART,
-          }
-        }
-      }
-    };
+        vuart_connections: {
+          'ui:title': 'InterVM Virtual UART Connection',
+          vuart_connection: {
+            'ui:sortable': false,
+            'ui:field': VUART,
+          },
+        },
+      },
+    }
   },
   methods: {
     deleteVM() {
       this.$emit('deleteVM')
     },
-    dataChange({newValue, oldValue}) {
-      let newID = newValue.hasOwnProperty('@id') ? newValue['@id'] : -1;
-      let oldID = oldValue.hasOwnProperty('@id') ? oldValue['@id'] : -1;
-      let vmType = newValue.hasOwnProperty('vm_type') ? newValue['vm_type'] : "";
+    dataChange({ newValue, oldValue }) {
+      let newID = newValue.hasOwnProperty('@id') ? newValue['@id'] : -1
+      let oldID = oldValue.hasOwnProperty('@id') ? oldValue['@id'] : -1
+      let vmType = newValue.hasOwnProperty('vm_type') ? newValue['vm_type'] : ''
 
       if (newID === oldID) {
         // skip hv settings
         if (newID !== -1) {
           if (this.vmNameCache !== newValue.name) {
             this.$emit('vmNameChange', newValue.name, this.vmNameCache)
-            this.vmNameCache = newValue.name;
+            this.vmNameCache = newValue.name
           }
           if (vmType != 'RTVM') {
             this.$emit('updateCpuAffinity', newID)
@@ -149,8 +159,8 @@ export default {
           this.vmNameCache = newValue.name
         }
       }
-    }
-  }
+    },
+  },
 }
 </script>
 
@@ -163,26 +173,25 @@ export default {
   font-size: 22px;
   line-height: 26px;
 
-  background: #E1F2EF;
-  border: 1px solid #007B81;
+  background: #e1f2ef;
+  border: 1px solid #007b81;
   box-sizing: border-box;
-  box-shadow: inset 0 -1px 0 #D7D7D7;
+  box-shadow: inset 0 -1px 0 #d7d7d7;
   border-radius: 5px 5px 0 0;
   border-bottom: none;
 
-  color: #007B81;
+  color: #007b81;
   margin-right: 4px;
   padding: 1rem 1.5rem;
 }
 
 .nav-tabs .nav-link.active {
   mix-blend-mode: normal;
-  border: 1px solid #373A77;
-  background: #007B81;
+  border: 1px solid #373a77;
+  background: #007b81;
   border-bottom: none;
   box-sizing: border-box;
   border-radius: 5px 5px 0 0;
-
 
   font-weight: 600;
 
@@ -218,26 +227,26 @@ export default {
   gap: 3px;
   z-index: 1;
 
-  & .aTab, & .bTab {
+  & .aTab,
+  & .bTab {
     cursor: pointer;
-    border: 1px solid #007B81;
+    border: 1px solid #007b81;
     border-bottom: none;
     border-radius: 5px 5px 0 0;
-    background: #E1F2EF;
+    background: #e1f2ef;
     padding: 1rem;
-    color: #007B81;
+    color: #007b81;
     font-size: 1.2rem;
 
     &.Active {
-      background: #007B81;
-      border: 1px solid #373A77;
+      background: #007b81;
+      border: 1px solid #373a77;
       border-bottom: none;
       color: white;
       font-weight: 800;
     }
   }
 }
-
 
 .tabContent {
   border: 1px solid purple;
