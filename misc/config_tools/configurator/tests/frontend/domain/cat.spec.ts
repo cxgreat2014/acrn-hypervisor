@@ -79,6 +79,21 @@ describe('domain CAT derivation', () => {
             ])
     })
 
+    it('uses a zero mask instead of 0xNaN when the virtual CLOS count is zero', () => {
+        const input = makeInput()
+        input.doc.hv!.FEATURES!.RDT = {
+            RDT_ENABLED: 'y', CDP_ENABLED: 'n', VCAT_ENABLED: 'y'
+        }
+        const vm = input.doc.vm!.find(candidate => candidate.name === 'post')!
+        vm.virtual_cat_support = 'y'
+        vm.virtual_cat_number = 0
+
+        const view = deriveCatView(input)!
+
+        const vcatPolicy = view.regions[0].data.VCAT.find(policy => policy.VM === 'post')
+        expect(vcatPolicy?.CLOS_MASK).toBe('0x0')
+    })
+
     it('returns RDT, CDP, and VCAT corrections without applying them', () => {
         const input = makeInput()
         input.doc.hv!.FEATURES!.RDT = {RDT_ENABLED: 'n', CDP_ENABLED: 'y', VCAT_ENABLED: 'y'}

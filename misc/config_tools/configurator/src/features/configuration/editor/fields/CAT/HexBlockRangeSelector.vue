@@ -9,12 +9,6 @@ import Slider from '@vueform/slider'
 import {hexToRange, rangeToHex} from '../../../../../domain/cat/masks'
 
 
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-
-
-
-
 export default {
   name: "HexBlockRangeSelector",
   components: {
@@ -34,18 +28,33 @@ export default {
       },
       set(value) {
         if (value[1] - value[0] === 0) {
-          wait(50).then(() => {
-            this.hexField = this.lastValue
-          })
-        } else {
-          this.lastValue = JSON.parse(JSON.stringify(value))
+          // A zero-width selection is not a valid mask. Restore the last
+          // non-empty range instead of emitting an empty mask and later
+          // reviving a stale default.
+          this.hexField = [...this.lastValue]
+          return
         }
+        this.lastValue = JSON.parse(JSON.stringify(value))
         this.$emit("update:modelValue", rangeToHex(value, this.max))
       }
     }
   },
   data() {
     return {lastValue: [0, 1]}
+  },
+  created() {
+    const range = hexToRange(this.modelValue, this.max)
+    if (range[1] - range[0] > 0) {
+      this.lastValue = range
+    }
+  },
+  watch: {
+    modelValue(value) {
+      const range = hexToRange(value, this.max)
+      if (range[1] - range[0] > 0) {
+        this.lastValue = range
+      }
+    }
   },
   props: {
     isVcat: {

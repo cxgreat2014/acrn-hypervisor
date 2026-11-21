@@ -58,9 +58,13 @@ export function hasCPUAffinity(vmConfig: VMConfig): boolean {
         _.isArray(vmConfig.cpu_affinity.pcpu)
 }
 
+function scenarioVms(doc: ScenarioDocument): VMConfig[] {
+    return Array.isArray(doc.vm) ? doc.vm : []
+}
+
 function checkCPUAffinity(doc: ScenarioDocument): string {
     const errMsg = ['CPU affinity is not set for the following VMs:']
-    const result = doc.vm.map(vmConfig => {
+    const result = scenarioVms(doc).map(vmConfig => {
         if (vmConfig.load_order === 'SERVICE_VM') {
             return true
         }
@@ -98,7 +102,12 @@ function getClosMask(doc: ScenarioDocument, cacheId: string, cacheLevel: number,
     if (policy) {
         return rangeToHex(hexToRange(policy.CLOS_MASK, maxLength), maxLength)
     }
-    return '0x' + Number.parseInt('1'.repeat(maxLength), 2).toString(16)
+    // A zero or missing virtual CLOS count must not produce "0xNaN"; an empty
+    // mask is the only meaningful allocation in that case.
+    if (!Number.isFinite(maxLength) || maxLength <= 0) {
+        return '0x0'
+    }
+    return '0x' + Number.parseInt('1'.repeat(Math.floor(maxLength)), 2).toString(16)
 }
 
 function newPolicy(doc: ScenarioDocument, cacheId: string, cacheLevel: number,
@@ -117,7 +126,7 @@ function regionIncludes(region: CatRegionView, pcpuId: CpuId): boolean {
 
 function getRTCoreData(input: CatInput, region: CatRegionView, switches: CatSwitches): Policy[] {
     const policies: Policy[] = []
-    input.doc.vm.forEach(vmConfig => {
+    scenarioVms(input.doc).forEach(vmConfig => {
         if (vmConfig.vm_type === 'RTVM' && hasCPUAffinity(vmConfig)) {
             vmConfig.cpu_affinity!.pcpu.forEach((pcpu, index) => {
                 if (regionIncludes(region, pcpu.pcpu_id) && pcpu.real_time_vcpu === 'y') {
@@ -137,7 +146,7 @@ function getRTCoreData(input: CatInput, region: CatRegionView, switches: CatSwit
 
 function getServiceVM(input: CatInput): VMConfig | null {
     let serviceVM: VMConfig | null = null
-    input.doc.vm.forEach(vmConfig => {
+    scenarioVms(input.doc).forEach(vmConfig => {
         if (vmConfig.load_order === 'SERVICE_VM') {
             serviceVM = vmConfig
         }
@@ -147,7 +156,7 @@ function getServiceVM(input: CatInput): VMConfig | null {
 
 function getPreLaunchedVMCPUs(input: CatInput): CpuId[] {
     const preLaunchedVMCPUs: CpuId[] = []
-    input.doc.vm.forEach(vmConfig => {
+    scenarioVms(input.doc).forEach(vmConfig => {
         if (vmConfig.load_order === 'PRE_LAUNCHED_VM' && hasCPUAffinity(vmConfig)) {
             preLaunchedVMCPUs.push(...vmConfig.cpu_affinity!.pcpu.map(pcpu => pcpu.pcpu_id))
         }
@@ -187,7 +196,7 @@ function getServiceData(input: CatInput, region: CatRegionView, switches: CatSwi
 function getStandardData(input: CatInput, region: CatRegionView, switches: CatSwitches,
                          serviceVM: VMConfig | null, serviceVMCPUs: CpuId[]): Policy[] {
     let policies: Policy[] = []
-    input.doc.vm.forEach(vmConfig => {
+    scenarioVms(input.doc).forEach(vmConfig => {
         if (hasCPUAffinity(vmConfig)) {
             vmConfig.cpu_affinity!.pcpu.forEach((pcpu, index) => {
                 if (regionIncludes(region, pcpu.pcpu_id) &&
@@ -212,7 +221,7 @@ function getStandardData(input: CatInput, region: CatRegionView, switches: CatSw
 function getVCATData(input: CatInput, region: CatRegionView, switches: CatSwitches): Policy[] {
     const policies: Policy[] = []
     if (switches.VCAT_ENABLED === 'y' && region.processors.indexOf(0) !== -1) {
-        input.doc.vm.forEach(vmConfig => {
+        scenarioVms(input.doc).forEach(vmConfig => {
             if (hasCPUAffinity(vmConfig) && vmConfig.virtual_cat_support === 'y') {
                 policies.push(newPolicy(input.doc, region.id, region.level, vmConfig, 0, 'Unified',
                     vmConfig.virtual_cat_number!))
