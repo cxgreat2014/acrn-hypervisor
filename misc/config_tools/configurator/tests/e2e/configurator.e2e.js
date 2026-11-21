@@ -362,6 +362,14 @@ async function currentScenarioData(driver) {
     `)
 }
 
+async function currentBoardState(driver) {
+    return driver.executeScript(`
+        const pinia = document.querySelector('#app')?.__vue_app__?.config?.globalProperties?.$pinia;
+        const board = pinia?.state?.value?.scenario?.board;
+        return board ? {name: board.name, content: board.content} : null;
+    `)
+}
+
 function assertScenarioDataPreserved(actual, expected, path = 'scenario') {
     assert.ok(actual !== null && actual !== undefined,
         `${path} is missing after switching parameter modes`)
@@ -440,6 +448,33 @@ async function captureCoverage(driver) {
 
 async function resetHistory(driver) {
     await driver.executeScript('return window.__TAURI_INTERNALS__.invoke("force_reset")')
+}
+
+// Simulate the damaged-config.json state: history reads keep working from the
+// in-memory config, but every write is rejected the same way save_config does.
+async function disableHistoryWrites(driver) {
+    await driver.executeScript(`
+        if (!window.__e2eOriginalInvoke) {
+            window.__e2eOriginalInvoke = window.__TAURI_INTERNALS__.invoke;
+        }
+        window.__e2eHistoryWriteAttempts = 0;
+        window.__TAURI_INTERNALS__.invoke = (command, args, options) => {
+            if (command === 'add_history') {
+                window.__e2eHistoryWriteAttempts += 1;
+                return Promise.reject('Config writes are disabled to preserve the existing config file.');
+            }
+            return window.__e2eOriginalInvoke(command, args, options);
+        };
+    `)
+}
+
+async function enableHistoryWrites(driver) {
+    await driver.executeScript(`
+        if (window.__e2eOriginalInvoke) {
+            window.__TAURI_INTERNALS__.invoke = window.__e2eOriginalInvoke;
+            delete window.__e2eOriginalInvoke;
+        }
+    `)
 }
 
 async function backToWelcome(driver) {
@@ -1092,12 +1127,13 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
     test('maximizes and restores the native window', async () => {
         await backToWelcome(driver)
         const controls = await driver.findElements('.controlButtons > *')
-        assert.equal(controls.length, 4)
-        await driver.click(controls[2])
+        // Release builds omit the developer-tools button.
+        assert.equal(controls.length, 3)
+        await driver.click(controls[1])
         await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
             message: 'the application to remain responsive after changing window size'
         })
-        await driver.click(controls[2])
+        await driver.click(controls[1])
         await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
             message: 'the application to remain responsive after restoring window size'
         })
@@ -2635,26 +2671,27 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         await closeVisibleModal(driver)
     })
 
-    test('opens developer tools, minimizes, and restores the native window', async () => {
+    test('minimizes and restores the native window without developer tools', async () => {
         await backToWelcome(driver)
         const controls = await driver.findElements('.controlButtons > *')
-        assert.equal(controls.length, 4)
+        // Release packages hide the developer-tools button.
+        assert.equal(controls.length, 3)
+        const devtoolsResult = await driver.executeScript(`
+            return window.__TAURI_INTERNALS__.invoke('open_devtools')
+                .then(() => 'no-op', error => String(error));
+        `)
+        assert.equal(devtoolsResult, 'no-op',
+            'the release devtools command must be a harmless no-op')
         await driver.executeScript(`
             document.querySelectorAll('.controlButtons > *')[0].click();
         `)
-        await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
-            message: 'the application to remain responsive after opening developer tools'
-        })
+        await new Promise(resolve => setTimeout(resolve, 500))
         await driver.executeScript(`
             document.querySelectorAll('.controlButtons > *')[1].click();
         `)
         await new Promise(resolve => setTimeout(resolve, 500))
         await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[2].click();
-        `)
-        await new Promise(resolve => setTimeout(resolve, 500))
-        await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[2].click();
+            document.querySelectorAll('.controlButtons > *')[1].click();
         `)
         await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
             message: 'the application to remain responsive after minimizing and restoring'
@@ -3097,12 +3134,17 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         }
     })
 
-    test('clears a VM name from its InterVM references', async () => {
+    test('keeps references while a VM name is transiently cleared and renamed', async () => {
         const fixture = bundledFixtures.find(item =>
             item.board === 'whl-ipc-i5' && item.scenario === 'hybrid_rt_launch_1user_vm_waag')
         const folder = await stageFixture(temporaryRoot, historyDirectory, fixture)
         await backToWelcome(driver)
         await openWorkingFolderWithSchema(driver)
+        const referenceText = scenario => JSON.stringify({
+            ivshmem: scenario.hv.FEATURES?.IVSHMEM?.IVSHMEM_REGION,
+            vuart: scenario.hv.vuart_connections?.vuart_connection,
+            cache: scenario.hv.CACHE_REGION,
+        })
         try {
             await selectVMTab(driver, 'PRE_RT_VM0')
             await waitUntil(async () => await driver.executeScript(`
@@ -3110,32 +3152,31 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                     .some(label => label.textContent.trim().toLowerCase()
                         .startsWith('vm name'));
             `), {message: 'the VM name field'})
+            assert.ok(referenceText(await currentScenarioData(driver)).includes('"PRE_RT_VM0"'),
+                'the fixture must reference the VM before the edit')
+
             await setNamedFormValue(driver, 'VM name', '')
+            await new Promise(resolve => setTimeout(resolve, 1000))
+            assert.ok(referenceText(await currentScenarioData(driver)).includes('"PRE_RT_VM0"'),
+                'a transient empty name must not delete InterVM references')
+
+            await setNamedFormValue(driver, 'VM name', 'PRE_RT_VM0_NEW')
             await waitUntil(async () => {
                 const scenario = await currentScenarioData(driver)
-                return scenario && !scenario.vm.some(vm => vm.name === 'PRE_RT_VM0')
-            }, {message: 'the cleared VM name to reach the Scenario'})
-            const cleared = await currentScenarioData(driver)
-            // Clearing the name must remove it from every InterVM reference. The
-            // widgets may keep the now-nameless entry or prune it, so assert on
-            // the absence of the old name rather than a particular container
-            // size.
-            const regions = cleared.hv.FEATURES.IVSHMEM?.IVSHMEM_REGION || []
-            assert.ok(!JSON.stringify(regions).includes('PRE_RT_VM0'), JSON.stringify(regions))
-            const connections = cleared.hv.vuart_connections?.vuart_connection || []
-            assert.ok(!JSON.stringify(connections).includes('PRE_RT_VM0'), JSON.stringify(connections))
-            await selectVMTab(driver, 'Hypervisor')
-            await waitUntil(async () => await driver.executeScript(`
-                const selects = Array.from(document.querySelectorAll(
-                    '.IVSH_REGION select, .VUART_SETTING select'));
-                return !selects.some(select => Array.from(select.options)
-                    .some(option => option.value === 'PRE_RT_VM0'));
-            `), {message: 'the InterVM widgets to stop offering the cleared VM'})
+                return scenario && scenario.vm.some(vm => vm.name === 'PRE_RT_VM0_NEW')
+            }, {message: 'the renamed VM to reach the Scenario'})
+            const renamed = referenceText(await currentScenarioData(driver))
+            assert.ok(renamed.includes('"PRE_RT_VM0_NEW"'),
+                'typing a new name must rename the remembered references')
+            assert.ok(!renamed.includes('"PRE_RT_VM0"'),
+                'the old VM name must be gone from every reference')
+
             const result = await saveScenario(driver)
             assert.ok(result.body?.includes('All files successfully saved') ||
                 result.body?.includes('Scenario xml saved'), JSON.stringify(result))
             const scenarioXML = await fs.readFile(path.join(folder, 'scenario.xml'), 'utf8')
-            assert.doesNotMatch(scenarioXML, /PRE_RT_VM0/)
+            assert.match(scenarioXML, /PRE_RT_VM0_NEW/)
+            assert.doesNotMatch(scenarioXML, /PRE_RT_VM0(?!_NEW)/)
             await closeVisibleModal(driver)
         } catch (error) {
             preserveTemporaryRoot = true
@@ -3465,5 +3506,177 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         } finally {
             await restoreNativeDialogs(driver)
         }
+    })
+
+    test('loads Board and Scenario when history writes fail', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'nuc11tnbi5' && item.scenario === 'shared')
+        assert.ok(fixture, 'the nuc11 Shared fixture must exist')
+        const folder = await stageFixture(temporaryRoot, historyDirectory, fixture)
+        assert.ok(folder, 'the staged folder must be available')
+        // Populate the in-memory history first, then reject every write the way
+        // a damaged config.json does.
+        await backToWelcome(driver)
+        await openWorkingFolder(driver)
+        await backToWelcome(driver)
+        await disableHistoryWrites(driver)
+        await mockNativeDialogs(driver, {open: null, confirm: true})
+        try {
+            await openWorkingFolder(driver)
+            await waitUntil(async () => await currentBoardState(driver) !== null, {
+                timeout: 60000,
+                message: 'the Board to auto-load when history writes fail'
+            })
+            assert.ok((await driver.bodyText()).includes('Current scenario: scenario.xml'),
+                'the Scenario must auto-load even when the history file cannot be written')
+        } finally {
+            await enableHistoryWrites(driver)
+            await restoreNativeDialogs(driver)
+        }
+    })
+
+    test('keeps the Board picker usable when history writes fail', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'nuc11tnbi5' && item.scenario === 'shared')
+        const replacementBoard = bundledFixtures.find(item =>
+            item.board === 'adl-asrock' && item.scenario === 'shared')
+        assert.ok(fixture && replacementBoard, 'the fixture set must be available')
+        const folder = await stageFixture(temporaryRoot, historyDirectory, fixture)
+        // Populate the folder history, then remove both data files so the
+        // "Browse for file" link is available on the next entry.
+        await backToWelcome(driver)
+        await openWorkingFolder(driver)
+        await backToWelcome(driver)
+        await fs.rm(path.join(folder, `${fixture.board}.board.xml`))
+        await fs.rm(path.join(folder, 'scenario.xml'))
+        await disableHistoryWrites(driver)
+        await mockNativeDialogs(driver, {open: null, confirm: true})
+        try {
+            await clickByText(driver, 'button', 'Open Folder')
+            await waitUntil(async () =>
+                (await driver.bodyText()).includes(`Working folder: ${folder}`), {
+                timeout: 60000,
+                message: 'the folder without data files to open when history writes fail'
+            })
+            assert.equal(await currentBoardState(driver), null,
+                'the folder must have no Board')
+            await expandAccordion(driver, '1. Import a board configuration file')
+
+            await setDialogResponses(driver, {open: replacementBoard.boardPath, confirm: true})
+            await clickByText(driver, 'a', 'Browse for file')
+            await waitUntil(async () => await driver.executeScript(`
+                return Array.from(document.querySelectorAll('select.form-select'))
+                    .some(select => select.value === arguments[0]);
+            `, [replacementBoard.boardPath]), {
+                message: 'the browsed Board to stay selectable when history writes fail'
+            })
+        } finally {
+            await enableHistoryWrites(driver)
+            await restoreNativeDialogs(driver)
+        }
+    })
+
+    test('removes unused IPC commands and enforces the Content Security Policy', async () => {
+        const probeDirectory = path.join(temporaryRoot, 'ipc-removal-probe')
+        await fs.mkdir(probeDirectory, {recursive: true})
+        const attempts = await driver.executeScript(`
+            const invoke = window.__TAURI_INTERNALS__.invoke;
+            const attempts = [
+                ['acrn_is_file', {path: '/'}],
+                ['acrn_remove_dir', {path: arguments[0]}],
+                ['set_working_folder', {workingFolder: arguments[1]}],
+                ['write_board', {boardName: 'removed-command-probe', contents: 'probe'}]
+            ];
+            return Promise.all(attempts.map(([command, args]) => invoke(command, args)
+                .then(() => ({command, rejected: false}),
+                    error => ({command, rejected: true, error: String(error)}))));
+        `, [probeDirectory, temporaryRoot])
+        for (const attempt of attempts) {
+            assert.equal(attempt.rejected, true,
+                `${attempt.command} must not be registered: ${attempt.error}`)
+        }
+        await fs.access(probeDirectory)
+        await assert.rejects(fs.access(path.join(temporaryRoot, 'removed-command-probe.board.xml')))
+
+        const violation = await driver.executeScript(`
+            return new Promise(resolve => {
+                const timer = setTimeout(() => resolve(null), 5000);
+                document.addEventListener('securitypolicyviolation', event => {
+                    clearTimeout(timer);
+                    resolve({
+                        directive: event.violatedDirective,
+                        blockedURI: event.blockedURI
+                    });
+                }, {once: true});
+                fetch('https://example.com/').catch(() => {});
+            });
+        `)
+        assert.ok(violation, 'an external fetch must raise a Content Security Policy violation')
+        assert.match(violation.directive, /connect-src|default-src/,
+            `unexpected CSP directive: ${violation.directive}`)
+    })
+
+    test('hides developer tools from release packages', async () => {
+        const controlBar = await driver.executeScript(`
+            const controls = document.querySelector('.controlButtons');
+            return controls ? {
+                children: controls.children.length,
+                dragRegion: controls.hasAttribute('data-tauri-drag-region')
+            } : null;
+        `)
+        assert.ok(controlBar, 'the window control bar must render')
+        assert.equal(controlBar.dragRegion, false,
+            'the window controls must not join the native drag region')
+        assert.equal(controlBar.children, 3,
+            'release packages must not render the developer tools button')
+    })
+
+    test('adds a VM to a structurally valid Scenario with no vm elements', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'nuc11tnbi5' && item.scenario === 'shared')
+        assert.ok(fixture, 'the nuc11 Shared fixture must exist')
+        const folder = await stageFixture(temporaryRoot, historyDirectory, fixture)
+        await fs.writeFile(
+            path.join(folder, 'scenario.xml'),
+            '<acrn-config>\n  <hv>\n    <RELEASE>n</RELEASE>\n  </hv>\n</acrn-config>\n'
+        )
+        await backToWelcome(driver)
+        await openWorkingFolder(driver)
+        await clickByText(driver, '.TabAdd', 'Pre-launched VM')
+        await waitUntil(async () => {
+            const scenario = await currentScenarioData(driver)
+            return Array.isArray(scenario?.vm) && scenario.vm.length >= 1
+        }, {timeout: 60000, message: 'a VM added to an empty Scenario document'})
+    })
+
+    test('initializes CAT controls when the Scenario has no RDT settings', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'adl-asrock' && item.scenario === 'shared')
+        const transformed = await readBundledXML(fixture.scenarioPath)
+        const withoutRDT = transformed.replace(/\s*<RDT>[\s\S]*?<\/RDT>/, '')
+        assert.notEqual(withoutRDT, transformed, 'the fixture must contain an RDT block')
+        await stageFixture(temporaryRoot, historyDirectory, fixture, () => withoutRDT)
+        await backToWelcome(driver)
+        await openWorkingFolder(driver)
+        await selectVMTab(driver, 'Hypervisor')
+        await driver.click(await driver.findElement('.aTab'))
+        await waitUntil(async () => (await driver.bodyText()).includes('Cache Allocation Technology'), {
+            message: 'the CAT panel for a Scenario without RDT settings'
+        })
+        const defaults = (await currentScenarioData(driver)).hv.FEATURES.RDT
+        assert.deepEqual(defaults, {RDT_ENABLED: 'n', CDP_ENABLED: 'n', VCAT_ENABLED: 'n'})
+        await clickCheckboxByText(driver, 'Cache Allocation Technology')
+        await waitUntil(async () =>
+            (await currentScenarioData(driver)).hv.FEATURES.RDT.RDT_ENABLED === 'y', {
+            message: 'CAT to be enabled for the Scenario without RDT settings'
+        })
+        await waitUntil(async () => (await driver.findElements('.slider-handle')).length > 0, {
+            message: 'the CAT allocation sliders for the Scenario without RDT settings'
+        })
+        await clickByText(driver, 'button', 'Apply basic real-time defaults')
+        await waitUntil(async () =>
+            (await currentScenarioData(driver)).hv.CACHE_REGION?.CACHE_ALLOCATION?.length > 0, {
+            message: 'the CAT defaults to populate CACHE_REGION from nothing'
+        })
     })
 })

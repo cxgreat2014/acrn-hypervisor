@@ -659,9 +659,9 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                 'a cancelled Scenario browse must not change the selection')
 
             // Every title-bar control must be safe in browser mode, including the
-            // no-op close command.
+            // no-op close command. Browser mode has no developer-tools button.
             const controls = await driver.findElements('.controlButtons .xicon')
-            assert.equal(controls.length, 4, 'the title bar must expose four window controls')
+            assert.equal(controls.length, 3, 'the title bar must expose three window controls')
             for (const control of controls) {
                 await driver.click(control)
                 await new Promise(resolve => setTimeout(resolve, 100))
@@ -863,5 +863,79 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             console.error(`Browser body: ${(await bodyText(driver).catch(() => '<unavailable>')).slice(0, 4000)}`)
             throw error
         }
+    })
+
+    test('adds a pre-launched VM and configures CAT in browser mode', {
+        timeout: 900000,
+    }, async () => {
+        try {
+            // The seeded NUC11 board has no CAT capability, so the Hypervisor
+            // panel must explain that instead of offering allocation controls.
+            await selectTab(driver, 'Hypervisor')
+            await driver.click(await driver.findElement('.aTab'))
+            await waitForBody(driver, text =>
+                text.includes('Cache Allocation Technology') &&
+                text.includes("This board(or CPU) doesn't support CAT"), {
+                message: 'the CAT capability message for the seeded board',
+            })
+
+            // Add a pre-launched VM through the tab strip and edit its identity.
+            await clickByText(driver, '.TabAdd', 'Pre-launched VM')
+            await waitUntil(async () =>
+                (await tabTexts(driver)).some(text => text.includes('Pre-Launched')), {
+                timeout: 60000, message: 'the new pre-launched VM tab',
+            })
+            await selectTab(driver, 'Pre-Launched')
+            await setNamedFormValue(driver, 'vm name', 'P6_PRE_VM')
+            await waitUntil(async () => await scenarioTabHas(driver, 'P6_PRE_VM'), {
+                message: 'the renamed pre-launched VM tab',
+            })
+            await setNamedFormValue(driver, 'vm name', '')
+            await new Promise(resolve => setTimeout(resolve, 500))
+            await setNamedFormValue(driver, 'vm name', 'P6_PRE_VM')
+
+            // Delete the VM and confirm; the tab must disappear.
+            await clickByText(driver, 'button', 'Delete VM')
+            assert.ok((await waitForAlert(driver)).includes('Delete this virtual machine? P6_PRE_VM'))
+            await driver.acceptAlert()
+            await waitUntil(async () => !(await scenarioTabHas(driver, 'P6_PRE_VM')), {
+                message: 'the deleted pre-launched VM tab',
+            })
+        } catch (error) {
+            await driver.screenshot(path.join(artifacts, 'browser-pre-vm-failure.png')).catch(() => {})
+            console.error(`Browser diagnostics: ${JSON.stringify(await diagnostics(driver).catch(() => []))}`)
+            console.error(`Browser body: ${(await bodyText(driver).catch(() => '<unavailable>')).slice(0, 4000)}`)
+            throw error
+        }
+    })
+
+    test('keeps the window controls outside the drag region', async () => {
+        const controlBar = await driver.executeScript(`
+            const controls = document.querySelector('.controlButtons');
+            if (!controls) return null;
+            const sheets = Array.from(document.querySelectorAll(
+                'link[rel="stylesheet"], style'));
+            return Promise.all(sheets.map(sheet => {
+                if (sheet.tagName === 'STYLE') {
+                    return Promise.resolve(sheet.textContent);
+                }
+                return fetch(sheet.href).then(response => response.text());
+            })).then(cssTexts => {
+                const css = cssTexts.join('\\n');
+                return {
+                    dragRegion: controls.hasAttribute('data-tauri-drag-region'),
+                    noDragRule: css.includes('.controlButtons') &&
+                        /-webkit-app-region:\\s*no-drag/.test(css),
+                    children: controls.children.length
+                };
+            });
+        `)
+        assert.ok(controlBar, 'the window control bar must render')
+        assert.equal(controlBar.dragRegion, false,
+            'the window controls must not join the native drag region')
+        assert.equal(controlBar.noDragRule, true,
+            `the window controls must opt out of the drag region: ${JSON.stringify(controlBar)}`)
+        assert.equal(controlBar.children, 3,
+            'browser mode must not render the developer tools button')
     })
 })
