@@ -127,6 +127,7 @@ jobs:
         run: |
           yarn lint
           yarn typecheck
+          yarn format:check
 
       - name: Run Rust tests, formatting, and lint checks
         shell: bash
@@ -148,6 +149,17 @@ jobs:
         shell: bash
         working-directory: .
         run: make configurator
+
+      - name: Verify Linux packages
+        if: matrix.platform == 'linux'
+        shell: bash
+        working-directory: .
+        run: |
+          set -e
+          test -s build/acrn-configurator-*.deb
+          test -s misc/config_tools/configurator/src-tauri/target/release/bundle/rpm/*.rpm
+          test -s misc/config_tools/configurator/src-tauri/target/release/bundle/appimage/*.AppImage
+          dpkg-deb --info build/acrn-configurator-*.deb >/dev/null
 
       - name: Build Windows installers
         if: matrix.platform == 'windows'
@@ -178,6 +190,18 @@ jobs:
             build/acrn-configurator-*.deb
             misc/config_tools/configurator/src-tauri/target/release/bundle/rpm/*.rpm
             misc/config_tools/configurator/src-tauri/target/release/bundle/appimage/*.AppImage
+
+      - name: Verify Windows installers
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = Get-ChildItem -Path 'src-tauri/target/release/bundle/msi/*.msi'
+          $nsis = Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis/*.exe'
+          if (-not $msi -or $msi.Length -eq 0) { throw 'No MSI installer was produced.' }
+          if (-not $nsis -or $nsis.Length -eq 0) { throw 'No NSIS installer was produced.' }
+          if ($msi[0].Length -le 0) { throw 'The MSI installer is empty.' }
+          if ($nsis[0].Length -le 0) { throw 'The NSIS installer is empty.' }
 
       - name: Upload Windows installers
         if: matrix.platform == 'windows'

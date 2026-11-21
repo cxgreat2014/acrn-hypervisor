@@ -35,7 +35,7 @@ class WorkflowPinTests(unittest.TestCase):
 
     def test_workflow_runs_the_native_and_frontend_quality_gates(self):
         workflow = WORKFLOW.read_text(encoding='utf-8')
-        for command in ['yarn lint', 'yarn typecheck',
+        for command in ['yarn lint', 'yarn typecheck', 'yarn format:check',
                         'cargo test --manifest-path src-tauri/Cargo.toml',
                         'cargo fmt --manifest-path src-tauri/Cargo.toml --check',
                         'cargo clippy --manifest-path src-tauri/Cargo.toml']:
@@ -45,7 +45,7 @@ class WorkflowPinTests(unittest.TestCase):
     def test_linux_artifact_uploads_one_deb_glob(self):
         workflow = WORKFLOW.read_text(encoding='utf-8')
         deb_globs = [line.strip() for line in workflow.splitlines()
-                     if '*.deb' in line]
+                     if '*.deb' in line and line.strip().startswith('build/')]
         self.assertEqual(len(deb_globs), 1,
                          f'expected exactly one .deb upload glob, found {deb_globs}')
 
