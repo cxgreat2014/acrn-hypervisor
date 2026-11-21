@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+build/
+generated/
+third_party/
+public/third-party/
+src-tauri/
+engine/python/
+tests/
+yarn.lock
+*.snap

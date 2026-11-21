@@ -1,176 +1,273 @@
 # ACRN Configurator Architecture
 
-This document describes the structure **already implemented** on the `refine_configurator` branch; it is not a preview of a proposed directory layout. See the [refactoring plan](./refactoring-plan.md) for the design background, acceptance constraints, and remaining work, and the [engine protocol](./engine-protocol.md) for engine invocation details.
+This document describes the modularized implementation on the
+`refine_configurator` branch. For the completed design history and remaining
+engineering work, see the [refactoring plan](./refactoring-plan.md). For the
+exact engine calls and DTOs, see the [engine protocol](./engine-protocol.md).
 
-## 1. Layering Overview
+## 1. Single Application and Layering
 
-Configurator remains a Vue 3 + Pyodide + Tauri 2 desktop application. The current refactoring uses layers within a single package. It neither splits the application into additional npm packages nor replaces the UI framework or Python engine.
+The Configurator is one Vue 3 + Pyodide + Tauri 2 application rooted at
+`misc/config_tools/configurator/`. The former `packages/configurator/`
+application directory is gone. Yarn workspaces remain only for the vendored
+form-library packages under `third_party/vue-json-schema-form/`; they are not
+separate Configurator applications.
 
 ```text
-pages/ and components/       Pages, dialogs, forms, and custom widgets
-              │  Read/write state and invoke actions; some legacy flows still
-              │  pass through the Configurator compatibility layer
+features/ and components/    Pages, dialogs, forms, fields, and shared chrome
+              │              Render Pinia state and invoke store actions or
+              │              injected platform services
               ▼
 stores/                     scenario · validation · workspace (Pinia)
-              │  Orchestrate domain functions; the scenario store still uses
-              │  the compatibility layer
+              │              Orchestrate editing, validation, and persistence
               ▼
-domain/                     CAT, references, schema, error mapping, save pipeline
-              │  No dependency on Vue, Tauri, Pyodide, or the form library
+domain/                     Scenario, CAT, references, schema, validation,
+              │              and save-pipeline rules
               ▼
-engine/ + platform/         EnginePort / Pyodide adapter; filesystem, dialog,
-              │             and history ports
+engine/ + platform/         EnginePort / PyodideEngine; filesystem, dialog,
+              │             history, window, and path ports
               ▼                         ▼
-pyodide/ (Python)           Tauri commands → AppState / config / fsutil
+engine/python/ (Python)     Tauri commands → AppState / config / fsutil
 ```
 
-`lib/acrn.ts` is the transitional `Configurator` compatibility facade. It forwards legacy filesystem, history, dialog, and `PythonObject` calls to the new ports while retaining responsibilities that have not yet moved into the domain layer, including `newVM`, `createNewScenario`, and `convertScenarioToXML`. New business rules must not be added to this class.
+The old `Configurator` and `PythonObject` facades, `window.configurator`, the
+JavaScript schema getter used by Python, `window.pyodide`, `window.systemInfo`,
+and `window.isDev` are not part of this architecture. Do not add new callers for
+them. Runtime and native capabilities enter through explicit services instead.
 
-### Current Directory Layout
+## 2. Current Directory Layout
 
 ```text
 misc/config_tools/configurator/
-├── packages/configurator/src/
-│   ├── main.js                  # Plugin, Pinia, platform, and Pyodide bootstrap
-│   ├── App.vue / router.js      # Root component and router
-│   ├── pages/                   # Pages and ConfigForm/CustomWidget; not yet
-│   │                            # renamed to views/forms
-│   ├── components/common/       # Banner, ControlBar, Footer
+├── index.html                 # Single Vite application entry
+├── package.json               # App scripts and dependencies
+├── src/
+│   ├── main.js                # Composition root; no business rules
+│   ├── App.vue / router.js    # Root component and feature routes
+│   ├── features/
+│   │   ├── welcome/           # New and existing working-folder flows
+│   │   └── configuration/
+│   │       ├── Config.vue     # Configuration page and save presentation
+│   │       ├── board/         # Board selection and import
+│   │       ├── scenario/      # Scenario create/import and save dialog
+│   │       └── editor/        # ConfigForm, TabBox, and fields/
+│   ├── components/common/     # Banner, ControlBar, Footer
 │   ├── stores/
-│   │   ├── scenario.ts          # Current Board/Scenario, editing, CAT,
-│   │   │                        # validation, and save orchestration
-│   │   ├── validation.ts        # Validation results and stale-response control
-│   │   └── workspace.ts         # Three history types and their revisions
+│   │   ├── services.ts        # Pinia plugin for $engine and $platform
+│   │   ├── scenario.ts        # Board/Scenario, editing, CAT, validation, save
+│   │   ├── validation.ts      # Mapped errors and stale-response control
+│   │   └── workspace.ts       # Home path and three history types
 │   ├── domain/
-│   │   ├── cat/                 # View derivation, switch correction, mask
-│   │   │                        # conversion, and CACHE_REGION write-back
-│   │   ├── references/          # Declarative VM-name reference rules and
-│   │   │                        # rename/delete propagation
-│   │   ├── schema/              # HV/VM schema selection and dynamic PCI enums
-│   │   ├── validation/          # Python error paths to VM tab mapping
-│   │   └── artifacts/           # VM renumbering, defaults, saving, and stale
-│   │                            # launch-script cleanup
+│   │   ├── scenario/          # Scenario creation, VM factory, XML conversion
+│   │   ├── cat/               # View derivation, switch correction, masks,
+│   │   │                      # and CACHE_REGION write-back
+│   │   ├── references/        # VM-name reference rules and propagation
+│   │   ├── schema/            # HV/VM selection and dynamic PCI enums
+│   │   ├── validation/        # Engine issue paths to VM/field mapping
+│   │   └── artifacts/         # Renumbering, defaults, save pipeline, cleanup
 │   ├── engine/
-│   │   ├── types.ts             # EnginePort, DTOs, EngineError
-│   │   └── pyodide/             # Bootstrap, synchronous client, Promise facade,
-│   │                            # and protocol mapping
+│   │   ├── types.ts           # EnginePort, synchronous DTOs, EngineError
+│   │   └── pyodide/           # Bootstrap, synchronous client, wire protocol
 │   ├── platform/
-│   │   ├── types.ts             # FsPort, DialogPort, HistoryPort, PlatformPorts
-│   │   ├── index.ts             # set/getPlatform and Tauri/WebMock selection
-│   │   ├── tauri.ts             # invoke/dialog adapters and joinPath
-│   │   └── webMock.ts           # In-memory filesystem, history, and IPC mock
-│   └── lib/acrn.ts              # Legacy Configurator/PythonObject entry point
-├── pyodide/                    # Nine Python methods and dispatch.py registry
-└── packages/configurator/src-tauri/src/
-    ├── main.rs                 # Builder, manage(AppState), command registration
-    ├── commands/               # fs, history, workspace
-    ├── state.rs                # AppState and Workspace
-    ├── config.rs               # UserConfig, history, corrupt-config protection
-    ├── fsutil.rs               # Atomic replacement and directory traversal
-    └── error.rs                # Currently Result<T, String>
+│   │   ├── types.ts           # Fs/Dialog/History/Window/Platform ports
+│   │   ├── path.ts            # Shared path and home-directory helpers
+│   │   ├── tauri.ts           # Tauri invoke, dialog, and window adapters
+│   │   └── webMock.ts         # Browser filesystem, history, and IPC mock
+│   └── lib/json2xml.js        # XML serialization utility
+├── generated/scenario.json    # Supported generated frontend JSON Schema
+├── engine/python/
+│   ├── pyproject.toml         # Independent acrn-configurator-engine 0.1.0
+│   ├── src/acrn_configurator_engine/
+│   │                          # Nine implementations and dispatch registry
+│   └── tests/                 # Native engine and golden-artifact tests
+├── scripts/third_party_manager.py
+│                              # Vendored assets and local-wheel staging
+├── third_party/               # Vendored upstream sources; not build output
+├── public/third-party/        # Generated assets served at /third-party/
+└── src-tauri/src/
+    ├── main.rs                # Builder, managed AppState, command registry
+    ├── commands/              # fs, history, workspace
+    ├── state.rs               # AppState and Workspace
+    ├── config.rs              # UserConfig and corrupt-config protection
+    ├── fsutil.rs              # Atomic replacement and directory traversal
+    └── error.rs               # CommandResult<T> = Result<T, String>
 ```
 
-The `app/`, `views/`, `forms/`, `stores/session.ts`, and generated `types/generated/scenario.d.ts` paths mentioned in the design do not currently exist. `ConfigForm.vue` remains the wrapper around `@lljj/vue3-form-naive`, and custom widgets remain under `pages/Config/ConfigForm/CustomWidget/`.
+`ConfigForm.vue` is the wrapper around `@lljj/vue3-form-naive`; custom fields
+live in `src/features/configuration/editor/fields/`. There is no `app/`,
+`views/`, `forms/`, `stores/session.ts`, or generated
+`types/generated/scenario.d.ts` tree. The only configured source alias is
+`@/*` → `src/*`; most imports remain relative.
 
-## 2. Dependency Rules and Responsibility Boundaries
+## 3. Composition Root and Service Injection
 
-### 2.1 Hard Rules
+`src/main.js` performs startup in this order:
+
+1. Select `createTauriPlatform()` when `window.__TAURI_INTERNALS__` is present;
+   otherwise initialize `installWebMock()` with `webMockData.json`.
+2. Dynamically import and await `bootstrapPyodide()`. Bootstrap returns the
+   runtime to `main.js`; it does not install a browser-global runtime.
+3. Serialize `generated/scenario.json` and construct a `PyodideClient` with
+   runtime and schema provider closures, then wrap it in `PyodideEngine`.
+4. Create Pinia and install `createServicePlugin({engine, platform})`.
+5. Install Pinia, BootstrapVue3, naive-ui, and the router on the Vue app.
+6. Await `useWorkspaceStore(pinia).initialize()` and mount the app.
+
+The service plugin uses `markRaw` for the engine and platform objects on Pinia
+stores. It exposes the same objects as `$engine` and `$platform` on stores and
+component properties. Stores and features therefore depend on `EnginePort` and
+`PlatformPorts`, not concrete Pyodide or Tauri adapters. Tests use the same
+plugin with fake ports.
+
+The supported schema generator output is `generated/scenario.json`, and
+`main.js` imports that file directly. No schema copy under `build/assets/` is a
+supported input or required build step.
+
+## 4. Dependency Rules
 
 | Layer | May depend on | Must not depend on / notes |
 | --- | --- | --- |
-| `domain/` | TypeScript and pure utility libraries (CAT currently uses lodash) | Must not import Vue, Pinia, Tauri, Pyodide, `@lljj/vue3-form-naive`, or higher layers such as `pages`, `stores`, `engine`, and `platform` |
-| `engine/` | DTOs, Pyodide runtime, protocol helpers | Does not store Scenario editing state, manipulate the DOM, or determine save policy |
-| `platform/` | Port types, Tauri APIs, browser mocks | Contains no CAT/VM/schema business rules; WebMock and Tauri must honor the same port contracts |
-| `stores/` | `domain`, `engine`/`platform`, or the transitional compatibility layer | Orchestrates state without reimplementing domain algorithms; asynchronous results must check the appropriate revision |
-| `pages/`, `components/` | Stores, props/emit, form library, compatibility layer | Primarily presentation and interaction; reusable computations belong in lower layers; existing DOM selectors and interaction flows must not change |
-| Python `pyodide/` | `acrn_config_tools`, XML/JSON libraries | No longer imports a schema getter from JS; the client explicitly supplies schemas to requests that need them |
-| Rust | `commands` → `state` / `config` / `fsutil` | Commands do not independently reread user configuration; shared configuration read-modify-write operations use the same `Mutex` |
+| `domain/` | TypeScript and pure utility libraries | No Vue, Pinia, Tauri, Pyodide, form library, features, stores, or concrete engine/platform adapters |
+| `engine/` | DTOs, Pyodide runtime, protocol helpers | No Scenario editing state, DOM access, or save policy |
+| `platform/` | Port types, Tauri APIs, browser mocks, path helpers | No CAT/VM/schema business rules; Tauri and WebMock implement the same ports |
+| `stores/` | Domain functions and injected engine/platform ports | Orchestrate state without duplicating domain algorithms; check revisions before applying asynchronous results |
+| `features/`, `components/` | Stores, domain helpers, props/emit, form libraries, injected platform ports | Keep presentation and interaction stable; do not import concrete Pyodide/Tauri adapters |
+| Python `engine/python/src/acrn_configurator_engine/` | `acrn_config_tools` and XML/JSON libraries | Receives schemas in request payloads; does not import JavaScript globals |
+| Rust | `commands` → `state` / `config` / `fsutil` | Shared configuration read-modify-write operations use the managed mutex |
 
-“Pure function” in `domain` means that a function does not access the UI, runtime, or filesystem. Some existing functions intentionally mutate the supplied `ScenarioDoc` in place, including `renameVm`, `removeVm`, and `assignVmIds`; callers must not assume that every function returns an immutable snapshot.
+ESLint enforces the important domain and adapter boundaries with
+`no-restricted-imports` and `import/no-restricted-paths`. Run `yarn lint` after
+changing imports.
 
-### 2.2 Explicit Transitional Exceptions
+“Pure function” in `domain/` means no UI, runtime, or filesystem access. Some
+functions deliberately mutate the supplied `ScenarioDoc`, including
+`renameVm`, `removeVm`, and `assignVmIds`; callers must not assume immutable
+snapshots.
 
-- `stores/scenario.ts` and several pages still call the synchronous `PythonObject` through `lib/acrn.ts`; `PyodideEngine` is implemented but is not yet the only entry point for all stores.
-- `platform/webMock.ts` reuses `joinPath` from `platform/tauri.ts`, which contains no Tauri call. This shares a path utility and does not mean that WebMock invokes the native backend.
-- `main.js` still exposes the runtime as `window.pyodide` and retains `window.systemInfo` and `window.isDev`. The schema getter also remains as a client compatibility fallback, although Python no longer imports it.
-- There are currently no `@domain/*`, `@engine/*`, or `@platform/*` path aliases; imports use relative paths.
-- `domain/artifacts/pipeline.ts` still contains its own `artifactPath`; it has not yet been converted to `FsPort.join`.
+## 5. State and Core Data Flows
 
-New code should follow the target boundaries rather than expand the compatibility layer by copying these exceptions.
-
-## 3. State and Core Data Flows
-
-### 3.1 Scenario Store
+### 5.1 Scenario Store
 
 `useScenarioStore` owns:
 
-- `board`: `BoardInfo`, including the original Board XML, filename, and CAT/BIOS/Base Board information;
-- `schemas`: Basic/Advanced schemas organized by `HV`, `PreLaunchedVM`, `ServiceVM`, and `PostLaunchedVM`;
-- `doc`: the current `{ hv, vm[] }`; VM selection uses the internal `@id` key, while the name is used for display, references, and artifacts;
+- `board`: `BoardInfo`, including original Board XML, filename, and CAT/BIOS/Base
+  Board information;
+- `schemas`: Basic/Advanced schemas organized by `HV`, `PreLaunchedVM`,
+  `ServiceVM`, and `PostLaunchedVM`;
+- `doc`: the current `{hv, vm[]}`; VM selection uses internal `@id`, while names
+  are used for display, references, and artifacts;
 - `activeVmId`: `-1` for the HV;
 - `dirty` and `revision`: edit state and a monotonically increasing version.
 
-The main getters are `activeVm`, `activeSchema`, `activeFormData`, `vmsByLoadOrder`, and `vmNames`. `activeSchema` uses `domain/schema/derive.ts` to select the current HV schema or the schema for the VM's load order. For optional PCI devices, the store invokes the engine and then merges the result through a pure derivation function.
+The main getters are `activeVm`, `activeSchema`, `activeFormData`,
+`vmsByLoadOrder`, and `vmNames`. Schema selection and dynamic PCI enums are
+derived in `domain/schema/`; the store obtains currently available PCI devices
+through `$engine.deriveSchema`.
 
-`revision` discards stale results from Scenario loads and post-save operations. The `validation` store has an independent revision, and both checks must pass before validation results are applied. The `workspace` store maintains separate revisions for WorkingFolder, Board, and Scenario. These are store state guards, not request IDs in the engine protocol.
+The scenario and validation stores use independent revisions, and workspace
+history types have separate revisions. These guards discard stale asynchronous
+filesystem or store results; they are not engine request IDs and do not interrupt
+synchronous Python execution.
 
-### 3.2 Loading and Editing
+### 5.2 Loading and Editing
 
-1. The Board page uses `Configurator.loadBoard` to read the file, perform structural validation, and invoke `loadBoard`, then passes `boardInfo` and dynamic schemas to `scenarioStore.loadBoard`.
-2. The Scenario page loads through `scenarioStore.loadFromFile`; success sets `doc` and triggers validation. Newly created and imported documents enter the same state through `load`/`importScenario`.
-3. `@change` in `ConfigForm.vue` only calls `updateActiveForm`. The store replaces HV/VM data by `@id`, detects VM renames and invokes `renameVm`, and performs the existing RTVM `real_time_vcpu` correction and PCI schema update.
-4. When a VM is deleted, `removeVm` first cleans references to every name being deleted and then removes the VM. Deleting the Service VM also deletes its Post-launched VMs, preserving the existing interaction semantics.
+1. Board loading goes through `scenarioStore.loadBoardFromFile`: asynchronous
+   filesystem read, synchronous structural validation, synchronous `loadBoard`,
+   then revision checks before the feature copies the Board and updates state.
+2. Scenario loading goes through `scenarioStore.loadFromFile`, which performs
+   structural validation, `loadScenario`, `load`, and initial validation. Newly
+   created and imported documents enter through `load` / `importScenario`.
+3. Form changes call `updateActiveForm`. The store replaces HV/VM data by `@id`,
+   repairs VM-name references, applies the RTVM `real_time_vcpu` correction, and
+   updates the active PCI schema.
+4. Deleting a VM first removes references to every deleted name. Deleting the
+   Service VM also deletes its Post-launched VMs, preserving existing behavior.
 
-### 3.3 CAT
+### 5.3 CAT
 
-`doc.hv.CACHE_REGION` is the editing data source. The legacy `CATDB` and `Proxy` have been removed.
+`doc.hv.CACHE_REGION` is the editing data source. The former `CATDB` and `Proxy`
+side-channel have been removed.
 
-- `deriveCatView` derives `regions`, `summary`, and `errorMsg` from Board CAT capabilities, schemas, CPU affinity, and the Scenario;
-- `correctSwitches` returns RDT/CDP/VCAT switch values and required corrections, and the store explicitly writes those corrections to the document;
-- the `setClosMask` action writes one mask through immutable allocation/policy updates and increments `dirty` and `revision`;
-- `hexToRange` / `rangeToHex` retain the legacy truncation, padding, and noncontiguous-bit compression behavior, which is locked by snapshot tests;
-- saving still calls `buildCacheRegion(this.getCatView())` to normalize `CACHE_REGION`. This compatibility step remains; save-time merging has not been completely eliminated.
-- The `CAT.vue` template reads a read-only view snapshot, including switches and regions, explicitly rebuilt by `updateCatInfo()`. Every programmatic change must refresh through the same entry point. The component explicitly watches `scenarioStore.revision` to cover mask edits and external Scenario updates. Each of the three checkboxes uses its switch value as a `key`, ensuring that WebKit recreates the native control after a prevented default click instead of retaining a stale checked state. Do not create hidden reactive dependencies with semantically empty reads such as `void this.someRevision`. Confirmation dialogs must explicitly import the asynchronous `confirm` from `@tauri-apps/plugin-dialog`; the browser's global `confirm` returns a synchronous boolean and has no `.then()` method. Delayed enables and native confirmation callbacks use a component operation sequence and must not write to an old form after unmounting.
+- `deriveCatView` derives `regions`, `summary`, and `errorMsg` from Board CAT
+  capabilities, schemas, CPU affinity, and the Scenario;
+- `correctSwitches` returns RDT/CDP/VCAT switch corrections, and the store
+  explicitly writes them to the document;
+- `setClosMask` writes one mask through immutable allocation/policy updates and
+  increments `dirty` and `revision`;
+- `hexToRange` / `rangeToHex` retain legacy truncation, padding, and
+  noncontiguous-bit compression behavior, locked by snapshot tests;
+- saving still calls `buildCacheRegion(this.getCatView())` to normalize
+  `CACHE_REGION` before default population;
+- `CAT.vue` explicitly rebuilds its read-only view through `updateCatInfo()` and
+  watches `scenarioStore.revision`. Switch values key the native checkboxes so
+  WebKit recreates them after a prevented default click;
+- native confirmation goes through `$platform.dialog.confirm`. Operation
+  sequence checks prevent delayed callbacks from writing to an unmounted form.
 
-### 3.4 Save Pipeline
+Use explicit view models, watchers, or keys for reactivity. Do not introduce
+semantically empty reads such as `void this.someRevision`.
 
-`runSavePipeline` always executes:
+### 5.4 Save Pipeline
+
+`runSavePipeline` always follows this order:
 
 ```text
 assignVmIds → populateDefaults → writeScenario → validate
   → configSummary / launchScripts → pruneStaleScripts
 ```
 
-It returns a `SaveReport` containing seven `StepReport` entries, the final Scenario/XML, launch scripts, validation errors, the current VM ID, and `success`. `Config.vue` only converts the report into the existing dialog text.
+It returns a `SaveReport` with seven `StepReport` entries, the final Scenario and
+XML, launch scripts, validation errors, the current VM ID, and `success`.
+`Config.vue` converts that report into the existing dialog text.
 
 The following behavior must be preserved:
 
-- VMs are renumbered in Pre-launched, Service, Post-launched order while retaining the current object selection;
-- `scenario.xml` is written first, and an editable working state remains even when validation fails;
-- duplicate VM names or syntactic/semantic validation errors prevent summary/launch-script updates and stale-script cleanup;
-- `config_summary.rst` and the generated launch scripts are written only after validation succeeds;
+- VMs are renumbered in Pre-launched, Service, Post-launched order while
+  retaining the current object selection;
+- `scenario.xml` is written first, and editable state remains when validation
+  fails;
+- duplicate VM names or syntactic/semantic errors prevent summary/script updates
+  and stale-script cleanup;
+- `config_summary.rst` and launch scripts are written only after validation
+  succeeds;
 - stale `launch*.sh` files are deleted only after all replacement writes succeed;
-- with no Post-launched VM, the launch-script generator is not invoked, but stale-script cleanup still runs;
-- after any step fails, subsequent steps remain `skipped`, with the cause reported through `error` and the failed step's `detail`.
+- with no Post-launched VM, launch-script generation is skipped but stale-script
+  cleanup still runs;
+- after a step fails, subsequent steps remain `skipped`, with the cause in
+  `error` and the failed step's `detail`.
 
-## 4. Platform and Native Backend
+## 6. Platform and Native Backend
 
-`getPlatform()` selects Tauri or WebMock based on `window.__TAURI_INTERNALS__`; tests can inject a platform explicitly with `setPlatform`. The ports include:
+`PlatformPorts` contains:
 
-- `FsPort`: read text, atomic write, list directories, create directories, delete files, and join paths;
-- `DialogPort`: file and directory selection;
+- `FsPort`: text read, atomic write, directory list/create, file deletion, and
+  path joining;
+- `DialogPort`: open and asynchronous confirm;
 - `HistoryPort`: read and append WorkingFolder/Board/Scenario history;
+- `WindowPort`: minimize, maximize, close, and developer tools;
 - `getHome`: retrieve the home directory.
 
-The Tauri backend creates `AppState { config: Mutex<UserConfig>, workspace: Mutex<Workspace> }` once at startup. History read-modify-write operations occur under one lock, and Workspace owns the only working-folder value. `fsutil::write_file` uses a temporary file in the same directory, `sync_all`, and a replacement operation, preserving existing permissions. Windows uses `MoveFileExW`, and failures clean up temporary files.
+`platform/path.ts` supplies path joining, separator detection, home expansion,
+and trailing-separator helpers without importing Tauri. The Tauri adapter uses
+native IPC and plugins; WebMock supplies browser equivalents.
 
-Native command names and serialized arguments remain compatible, including `acrn_read`, `acrn_write`, `get_history`, and `set_working_folder`. `error.rs` currently provides `CommandResult<T> = Result<T, String>`, not structured `{code, message}` errors, so the frontend cannot depend on error codes.
+The backend manages `AppState {config: Mutex<UserConfig>, workspace:
+Mutex<Workspace>}` once at startup. History read-modify-write operations occur
+under one lock, and Workspace owns the working-folder value.
+`fsutil::write_file` uses a same-directory temporary file, `sync_all`, and atomic
+replacement while preserving permissions. Windows uses `MoveFileExW`, and
+failures clean up temporary files.
 
-## 5. Extension Guides
+Native command names and arguments remain compatible, including `acrn_read`,
+`acrn_write`, `get_history`, and `set_working_folder`. The command error contract
+is still `Result<T, String>`, not structured `{code, message}` errors.
 
-### 5.1 Add a VM Reference Rule
+## 7. Extension Guides
 
-Use this process for fields that store VM names, must follow renames, and must be cleaned up when a VM is deleted.
+### 7.1 Add a VM Reference Rule
+
+Use this process for fields that store VM names, must follow renames, and must
+be cleaned up when a VM is deleted.
 
 1. Add a rule to `VM_NAME_REFERENCES` in `src/domain/references/graph.ts`:
 
@@ -181,54 +278,104 @@ Use this process for fields that store VM names, must follow renames, and must b
    }
    ```
 
-   `[]` marks array segments, and the leaf is the field containing the name. The existing `onRemove` values are:
-   - `drop-entry`: delete the immediate array item containing the reference;
-   - `drop-connection`: delete the outermost connection (currently used for VUART).
+   `[]` marks array segments, and the leaf contains the name. Existing
+   `onRemove` values are `drop-entry` and `drop-connection`.
+   `pruneWhen: 'fewer-than-2-siblings'` is specific to IVSHMEM cleanup; inspect
+   and extend `rename.ts` before applying it to another structure.
+2. Add rename, deletion, missing-reference, and array-item tests to
+   `tests/frontend/domain/references.spec.ts`. Inspect
+   `tests/frontend/golden/vm-references.spec.js` when snapshots are affected;
+   do not change legacy semantics merely because another behavior seems better.
+3. No new rename branch is needed in `Config.vue`: `updateActiveForm` and
+   `scenarioStore.removeVm` already invoke the reference functions.
+4. For non-string references, cross-VM IDs, or different deletion semantics,
+   extend `RefRule` and traversal before adding a rule.
+5. Launch-script filenames are not managed by this table; save regeneration and
+   `pruneStaleLaunchScripts` keep them consistent.
 
-   The existing `pruneWhen: 'fewer-than-2-siblings'` implementation is specific to IVSHMEM region cleanup. Before using it for a new structure, inspect and extend `rename.ts`; changing only the declaration table is insufficient.
+Run the relevant domain/golden tests, the full Vitest suite, and native E2E for
+UI-visible changes. Do not modify XML schemas or artifact formats to accommodate
+a reference rule.
 
-2. Add rename, deletion, missing-reference, and array-item retention/removal tests to `tests/domain/references.spec.ts`. If existing snapshots are affected, also inspect `tests/golden/vm-references.spec.js`; do not change legacy semantics merely because different behavior seems more reasonable.
-3. No rename branch is needed in `Config.vue`: `updateActiveForm` automatically calls `renameVm`, and `scenarioStore.removeVm` automatically calls `removeVm`.
-4. If the new field is not a string name, requires a cross-VM ID reference, or has deletion semantics outside the two categories above, extend `RefRule` and the traversal implementation before adding the rule.
-5. Launch-script filenames are not managed by the reference table; regeneration during save and `pruneStaleLaunchScripts` keep them consistent.
+### 7.2 Add a Custom Form Field
 
-Finally, run the full Vitest suite and the relevant native E2E workflows. Do not modify the XML schema or artifact format to accommodate a reference rule.
+1. Create the `.vue` file under
+   `src/features/configuration/editor/fields/`.
+2. Spread `fieldProps` according to the existing field contract. Use the form
+   library's `rootSchema`, `schema`, `uiSchema`, `rootFormData`, and
+   `curNodePath`; read with `vueUtils.getPathVal` and write with `setPathVal`.
+   `rootFormData` is the form library's editing copy, so do not assume in-place
+   nested Pinia mutations refresh an already mounted form.
+3. Use Pinia `mapStores(useScenarioStore)` for cross-VM names, current schemas,
+   or CAT actions. Put independently testable derivations in `domain/`.
+4. Import the field in `features/configuration/editor/ConfigForm.vue` and set
+   `ui:field` at the appropriate path in `uiSchema`, following the existing
+   `virtio_devices` and `FEATURES.IVSHMEM` registrations.
+5. Preserve template hierarchy, rendering order, class/id values, and
+   interactions. In particular, retain E2E selectors such as `.cpu_affinity`,
+   `.VUART_SETTING`, `.IVSH_REGION`, `.virtio_*`, and `.slider-handle`.
+6. Add component tests for initialization, item addition/removal, empty values,
+   and write-back. Assert both actual control state and store data. Add
+   domain/golden and E2E coverage when references or saved artifacts change.
 
-### 5.2 Add a Custom Form Widget
+### 7.3 Add an Engine Method
 
-1. Create a `.vue` file in the current `src/pages/Config/ConfigForm/CustomWidget/` directory. The proposed `forms/widgets/` directory has not been introduced; do not combine this work with directory migration.
-2. Spread `fieldProps` according to the existing widget contract and use the form library's `rootSchema`, `schema`, `uiSchema`, `rootFormData`, and `curNodePath`. Read with `vueUtils.getPathVal` and write with `setPathVal`; nested-object updates must retain the existing deep-watch behavior.
-   Note that `rootFormData` is the form library's internal editing copy. The outer `modelValue` synchronization watch observes only the reference; do not assume that in-place nested changes to the same object in Pinia will refresh an already mounted form. Recreating forms with keys for VM/Basic/Advanced changes does not replace a deliberate synchronization boundary. Component regression tests must assert both actual control state and store data, not store data alone.
-3. Use Pinia `mapStores(useScenarioStore)` when cross-VM names, the current schema, or CAT actions are required. Put independently testable derivations in `domain/` without importing the form library.
-4. Import the component in `ConfigForm.vue` and set `ui:field` at the appropriate field path in `uiSchema`; declare nested fields using the existing `virtio_devices` and `FEATURES.IVSHMEM` patterns. Configure `ui:title`, `ui:sortable`, and similar options at the same registration point.
-5. Preserve template hierarchy, rendering order, class/id values, and interactions. Refactoring must not rename E2E selectors such as `.cpu_affinity`, `.VUART_SETTING`, `.IVSH_REGION`, `.virtio_*`, and `.slider-handle`.
-6. Add component tests for initialization, item addition/removal, empty values, and write-back. When VM references or saved artifacts are involved, also add domain/golden tests and run E2E.
+Follow the [engine protocol](./engine-protocol.md) and implement every layer:
 
-### 5.3 Add an Engine Method
+1. Add the Python implementation under
+   `engine/python/src/acrn_configurator_engine/`. Use `convert_result` for JSON
+   results and return text results directly as strings.
+2. Add a payload adapter in `dispatch.py` and register it in `METHOD_REGISTRY`.
+   Explicitly index required fields; retain existing missing-field and
+   unknown-method exception behavior.
+3. Register the raw return format in `ENGINE_RESPONSE_FORMATS` in
+   `src/engine/pyodide/protocol.ts`. Add the method to `SCHEMA_METHODS` only if
+   it requires `scenarioJsonSchema`.
+4. Add request/response DTOs and a synchronous method to `EnginePort` in
+   `src/engine/types.ts`, then map the raw result in `PyodideEngine`. Features
+   and stores must consume DTOs rather than private Python structures.
+5. Extend `tests/frontend/engine/pyodide.spec.ts` with a fake dispatcher for
+   method name, payload, schema injection, parsing, and error classification.
+   Add Python tests and integration/E2E coverage as appropriate.
 
-See the [engine protocol](./engine-protocol.md) for the complete wire protocol, DTOs, and error rules. Implement methods in this order:
+All nine operational engine calls execute synchronously on the page thread.
+Store actions may be `async` because they await filesystem or save-pipeline
+work, but this does not move Python into a Worker or make it cancellable.
 
-1. Add the Python implementation under `pyodide/`, set `__package__ = 'configurator.pyodide'`, and preserve the existing return content. Use `convert_result` for JSON results and return text results directly as strings.
-2. Add a payload-unpacking function in `pyodide/dispatch.py` and register it in `METHOD_REGISTRY`. Explicitly index required fields; missing fields and unknown methods use the existing exception paths.
-3. Register the actual return format in `ENGINE_RESPONSE_FORMATS` in `src/engine/pyodide/protocol.ts`. If the method needs the Scenario JSON Schema, add it to `SCHEMA_METHODS`; the client automatically injects `scenarioJsonSchema`.
-4. Add request/response DTOs and the method to `EnginePort` in `src/engine/types.ts`, and map raw results to DTOs in `PyodideEngine`. Do not bypass DTOs and make pages parse private Python structures.
-5. Add compatibility entries to `createLegacyPayload` and `PythonObject` only when legacy callers genuinely require them; new code should not use these as its primary interface.
-6. In `tests/engine/pyodide.spec.ts`, use a fake dispatcher to verify method names, payloads, schema injection, parsing, and exception classification. Then add Python tests and the necessary integration/E2E coverage.
+## 8. Verification and Outputs
 
-`dispatchSync` currently executes synchronously on the page thread, and the Promise returned by `request` does not move Python work into the background. New methods must not assume cancellation, parallelism, or Worker isolation; these belong to the unimplemented P5 phase.
-
-## 6. Verification and Change Discipline
-
-See the [README](../README.md) for general development commands and [section 8 of the refactoring plan](./refactoring-plan.md#8-verification-and-local-environment) for local WSL wrapper scripts and standard tool paths. Run at least the following after architectural changes:
+Run commands from `misc/config_tools/configurator` after completing the README
+Python test setup:
 
 ```bash
-# From misc/config_tools/configurator
-yarn workspace acrn-configurator test
-python -m unittest discover -s packages/configurator/tests -p "test_*.py"
-cargo test --manifest-path packages/configurator/src-tauri/Cargo.toml
-cargo fmt --check --manifest-path packages/configurator/src-tauri/Cargo.toml
+yarn lint
+yarn typecheck
+yarn format:check
+yarn test
+yarn test:component
+python -m unittest discover -s engine/python/tests -p "test_*.py"
+python -m unittest discover -s tests/python -p "test_*.py"
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo fmt --check --manifest-path src-tauri/Cargo.toml
 ```
 
-Changes involving the real UI, native IPC, or the save flow also require a build and `test:e2e`; use `test:e2e:coverage` for the coverage release check. Test counts in these documents apply only to the recorded runs and do not replace regression testing for the current change.
+`yarn dev` / `yarn build` are the standard Tauri development/release lifecycles;
+`yarn dev:web` / `yarn build:web` run Vite alone. Browser output goes to `dist/`,
+and native bundles go to `src-tauri/target/release/bundle/`. A clean native build
+must first generate XML Schema resources and `generated/scenario.json`, build
+the parent and engine wheels, and stage third-party assets.
 
-All changes must continue to preserve the content and format of `scenario.xml`, `config_summary.rst`, and `launch_*.sh`, the XML schema, DOM class/id values, and interactions. Diffs must remain within the Configurator scope of the current task.
+Native and browser E2E diagnostics go to `test-results/e2e/`. Unit and E2E
+inputs go to `coverage/vitest/`, `coverage/e2e/native.json`, and
+`coverage/e2e/browser.json`; `scripts/e2e-coverage.cjs` remaps both E2E inputs
+once with their embedded source maps into `coverage/e2e/merged.json`, then
+writes `coverage/e2e/report/` and a native-only `coverage/e2e/native-report/`.
+The combined gate consumes that merged map, writes `coverage/merged/`, and
+reports to `coverage/report/`. See the README for the instrumented-build and
+`test:coverage` commands.
+
+Changes to the real UI, native IPC, or save flow require a non-instrumented
+build and `yarn test:e2e` (native and browser suites, run sequentially); use
+`yarn test:coverage` for the combined coverage gate. Preserve `scenario.xml`,
+`config_summary.rst`, and `launch_*.sh` bytes, XML schemas, DOM selectors, and
+interactions.

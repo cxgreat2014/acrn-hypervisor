@@ -9,7 +9,17 @@ lerna-debug.log*
 
 node_modules
 build
+dist
+coverage
+test-results
 *.local
+
+# Generated runtime assets and Python distributions
+/generated/scenario.json
+/public/third-party/
+/engine/python/build/
+/engine/python/dist/
+/engine/python/**/*.egg-info/
 
 # Editor directories and files
 .vscode/*

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acrn-configurator-engine"
+version = "0.1.0"
+description = "Python operations for the ACRN Configurator engine"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "BSD-3-Clause"}
+authors = [{name = "Intel"}]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: BSD License",
+    "Operating System :: OS Independent",
+    "Private :: Do Not Upload",
+]
+dependencies = [
+    "acrn-config-tools==3.0",
+    "beautifulsoup4",
+    "defusedxml",
+    "lxml",
+    "xmltodict",
+    "elementpath==2.5.0; python_version < '3.12'",
+    "xmlschema==1.9.2; python_version < '3.12'",
+    "elementpath>=4.4,<5; python_version >= '3.12'",
+    "xmlschema>=3.4.5,<4; python_version >= '3.12'",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

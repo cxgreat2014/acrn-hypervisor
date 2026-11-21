@@ -1,0 +1,4 @@
+# Keep engine golden artifacts byte-stable on Windows and after test moves.
+**/golden/artifacts/**/*.xml text eol=lf
+**/golden/artifacts/**/*.rst text eol=lf
+**/golden/artifacts/**/*.sh text eol=lf

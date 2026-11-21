@@ -1,0 +1,312 @@
+import {beforeEach, describe, expect, it, vi} from 'vitest'
+import type {EnginePort} from '../../../src/engine/types'
+import type {PlatformPorts} from '../../../src/platform/types'
+import {setupTestServices} from '../helpers/services'
+import {useScenarioStore} from '../../../src/stores/scenario'
+import {removeVm, renameVm} from '../../../src/domain/references/rename'
+import {setClosMask} from '../../../src/domain/cat/toScenario'
+import {pruneStaleLaunchScripts} from '../../../src/domain/artifacts/pipeline'
+import {createWebMockPlatform} from '../../../src/platform/webMock'
+
+function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (reason?: unknown) => void
+    const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+        resolve = resolvePromise
+        reject = rejectPromise
+    })
+    return {promise, resolve, reject}
+}
+
+let engine: EnginePort
+let platform: PlatformPorts
+
+beforeEach(() => {
+    ({engine, platform} = setupTestServices())
+})
+
+describe('scenario grouping and file-load guards', () => {
+    it('ignores VMs whose load order is not a known group', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {},
+            vm: [
+                {'@id': 0, name: 'UNKNOWN', load_order: 'UNKNOWN'},
+                {'@id': 1, name: 'VM1', load_order: 'POST_LAUNCHED_VM'},
+            ]
+        }
+
+        expect(store.vmsByLoadOrder.POST_LAUNCHED_VM).toHaveLength(1)
+        expect(store.vmsByLoadOrder.PRE_LAUNCHED_VM).toHaveLength(0)
+    })
+
+    it('discards a successful Board result after a newer revision', async () => {
+        const store = useScenarioStore()
+        const pending = deferred<string>()
+        vi.spyOn(platform.fs, 'readText').mockReturnValue(pending.promise)
+        const loading = store.loadBoardFromFile('/work/board.xml')
+        store.invalidate()
+        pending.resolve('<board/>')
+
+        await expect(loading).resolves.toBeNull()
+    })
+
+    it('swallows a Board read failure that a newer revision superseded', async () => {
+        const store = useScenarioStore()
+        const pending = deferred<string>()
+        vi.spyOn(platform.fs, 'readText').mockReturnValue(pending.promise)
+        const loading = store.loadBoardFromFile('/work/board.xml')
+        store.invalidate()
+        pending.reject(new Error('unreadable'))
+
+        await expect(loading).resolves.toBeNull()
+    })
+
+    it('discards a Scenario whose selection changed before the engine ran', async () => {
+        const store = useScenarioStore()
+        vi.spyOn(platform.fs, 'readText').mockResolvedValue('<scenario/>')
+        let selectionChecks = 0
+        const loadScenario = vi.spyOn(engine, 'loadScenario')
+
+        await expect(store.loadFromFile('/work/scenario.xml',
+            () => ++selectionChecks === 1)).resolves.toBeNull()
+        expect(engine.loadScenario).toHaveBeenCalledTimes(1)
+    })
+
+    it('discards a Scenario loaded after the store revision advanced', async () => {
+        const store = useScenarioStore()
+        vi.spyOn(platform.fs, 'readText').mockResolvedValue('<scenario/>')
+        vi.spyOn(engine, 'validateScenarioStructure').mockImplementation(() => {
+            store.invalidate()
+            return ''
+        })
+
+        await expect(store.loadFromFile('/work/scenario.xml')).resolves.toBeNull()
+        expect(engine.loadScenario).toHaveBeenCalledTimes(1)
+        expect(store.doc).toBeNull()
+    })
+
+    it('skips schema derivation until a VM, document, board, and schema are present', () => {
+        const store = useScenarioStore()
+        store.activeVmId = 0
+        store.updateLoadSchema()
+        store.doc = {hv: {}, vm: [{'@id': 0, load_order: 'PRE_LAUNCHED_VM'}]}
+        store.updateLoadSchema()
+        store.board = {name: 'board.xml', content: '<board/>', CAT_INFO: []}
+        store.updateLoadSchema()
+        expect(engine.deriveSchema).not.toHaveBeenCalled()
+        store.schemas = {}
+        store.updateLoadSchema()
+
+        expect(engine.deriveSchema).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('scenario VM action guards', () => {
+    it('renames references when a form update changes only the name', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {},
+            vm: [{
+                '@id': 0, name: 'OLD', load_order: 'PRE_LAUNCHED_VM',
+                vm_type: 'STANDARD_VM', cpu_affinity: {pcpu: [{pcpu_id: 0, real_time_vcpu: 'y'}]}
+            }]
+        }
+        const renamed = {...store.doc.vm[0], name: 'NEW'}
+
+        store.updateActiveForm(0, renamed)
+
+        expect(store.doc.vm[0].name).toBe('NEW')
+        expect(store.doc.vm[0].cpu_affinity?.pcpu[0].real_time_vcpu).toBe('n')
+        expect(store.dirty).toBe(true)
+    })
+
+    it('keeps real-time vCPUs for an RTVM form update', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {},
+            vm: [{
+                '@id': 0, name: 'RT', load_order: 'PRE_LAUNCHED_VM',
+                vm_type: 'RTVM', cpu_affinity: {pcpu: [{pcpu_id: 0, real_time_vcpu: 'y'}]}
+            }]
+        }
+
+        store.updateActiveForm(0, {...store.doc.vm[0]})
+
+        expect(store.doc.vm[0].cpu_affinity?.pcpu[0].real_time_vcpu).toBe('y')
+    })
+
+    it('ignores form updates for a missing VM or document', () => {
+        const store = useScenarioStore()
+        store.updateActiveForm(0, {})
+        store.doc = {hv: {}, vm: []}
+        store.update(5, {name: 'MISSING'})
+
+        expect(store.doc.vm).toEqual([])
+        expect(store.dirty).toBe(false)
+    })
+
+    it('allocates ids while ignoring names that are not VM<number>', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {},
+            vm: [
+                {'@id': 4, name: 'custom', load_order: 'SERVICE_VM'},
+                {'@id': 2, name: 'VM1', load_order: 'POST_LAUNCHED_VM'},
+            ]
+        }
+
+        const vmId = store.addVm('POST_LAUNCHED_VM')
+
+        expect(vmId).toBe(5)
+        expect(store.doc.vm).toHaveLength(3)
+        expect(store.doc.vm[2]).toMatchObject({'@id': 5, load_order: 'POST_LAUNCHED_VM'})
+    })
+
+    it('adds a Service VM only when a post-launched VM needs one', () => {
+        const store = useScenarioStore()
+        store.doc = {hv: {}, vm: [{'@id': 3, name: 'VM3', load_order: 'PRE_LAUNCHED_VM'}]}
+
+        const vmId = store.addVm('POST_LAUNCHED_VM')
+
+        expect(vmId).toBe(5)
+        expect(store.doc.vm.map(vm => vm.load_order)).toEqual([
+            'PRE_LAUNCHED_VM', 'SERVICE_VM', 'POST_LAUNCHED_VM'
+        ])
+    })
+
+    it('ignores renames, additions, and removals without a document', () => {
+        const store = useScenarioStore()
+
+        store.renameVm('OLD', 'NEW')
+        expect(store.addVm('POST_LAUNCHED_VM')).toBe(-1)
+        store.removeVm(0)
+
+        expect(store.doc).toBeNull()
+        expect(store.revision).toBe(0)
+    })
+
+    it('removes references when renaming to an empty name', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {
+                vuart_connections: {
+                    vuart_connection: [{endpoint: [{vm_name: 'OLD'}, {vm_name: 'KEEP'}]}]
+                }
+            },
+            vm: [{'@id': 0, name: 'OLD', load_order: 'PRE_LAUNCHED_VM'}]
+        }
+
+        store.renameVm('OLD', '')
+
+        expect(store.doc.hv.vuart_connections.vuart_connection).toEqual([])
+        expect(store.dirty).toBe(true)
+    })
+
+    it('ignores removal when the VM id is not present', () => {
+        const store = useScenarioStore()
+        store.doc = {hv: {}, vm: [{'@id': 0, name: 'VM0'}]}
+
+        expect(store.removeVm(9)).toEqual([])
+        expect(store.doc.vm).toHaveLength(1)
+    })
+
+    it('skips validation and save until both Board and Scenario exist', async () => {
+        const store = useScenarioStore()
+        await expect(store.validateCurrent()).resolves.toBeNull()
+        await expect(store.save('/work/')).rejects.toThrow('No board or scenario has been loaded')
+        store.doc = {hv: {}, vm: []}
+        await expect(store.save('/work/')).rejects.toThrow('No board or scenario has been loaded')
+    })
+})
+
+describe('domain guard branches', () => {
+    it('prunes an IVSHMEM region that has no shared-VM list', () => {
+        const doc = {
+            hv: {
+                FEATURES: {
+                    IVSHMEM: {
+                        IVSHMEM_REGION: [{NAME: 'region-without-vms'}]
+                    }
+                }
+            },
+            vm: [{'@id': 0, name: 'VM0'}]
+        }
+
+        removeVm(doc, 'VM0')
+
+        expect(doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION).toEqual([])
+    })
+
+    it('does not prune when the IVSHMEM container is absent', () => {
+        const doc = {hv: {}, vm: [{'@id': 0, name: 'VM0'}]}
+        expect(removeVm(doc, 'VM0')).toBe(doc)
+    })
+
+    it('normalizes a non-array CAT policy to an empty list', () => {
+        const region = {
+            CACHE_ALLOCATION: [{
+                CACHE_ID: '0', CACHE_LEVEL: 3,
+                POLICY: null as unknown as never
+            }]
+        }
+
+        const updated = setClosMask(region, {
+            cacheId: '0', cacheLevel: 3, vm: 'VM1', vcpu: 0, type: 'Unified', closMask: '0xf'
+        })
+
+        expect(updated.CACHE_ALLOCATION[0].POLICY).toEqual([
+            {VM: 'VM1', VCPU: 0, TYPE: 'Unified', CLOS_MASK: '0xf'}
+        ])
+    })
+
+    it('ignores directory entries that are not launch scripts', async () => {
+        const removeFile = vi.fn()
+        await pruneStaleLaunchScripts('/work', new Set(), {
+            listFiles: async () => [{path: '/work/'}, {path: '/work/README.txt'}],
+            removeFile
+        })
+        expect(removeFile).not.toHaveBeenCalled()
+    })
+
+    it('keeps references that do not match the renamed or removed VM', () => {
+        const doc = {
+            hv: {
+                vuart_connections: {
+                    vuart_connection: [{endpoint: [{vm_name: 'OTHER'}, {vm_name: 'VM1'}]}]
+                }
+            },
+            vm: []
+        }
+
+        renameVm(doc, 'MISSING', 'NEW')
+
+        expect(doc.hv.vuart_connections.vuart_connection[0].endpoint[0].vm_name).toBe('OTHER')
+    })
+})
+
+describe('browser mock directory listing variants', () => {
+    it('lists nested directory entries recursively', async () => {
+        const platform = createWebMockPlatform({
+            files: {
+                '/work/nested/deep/scenario.xml': 'scenario',
+                '/work/board.xml': 'board'
+            }
+        })
+
+        const entries = await platform.fs.list('/work', true)
+        const nested = entries.find(entry => entry.path === '/work/nested')
+        expect(nested?.children?.[0].path).toBe('/work/nested/deep')
+        expect(nested?.children?.[0].children?.[0].path)
+            .toBe('/work/nested/deep/scenario.xml')
+    })
+
+    it('does not list a deeper directory as a direct child', async () => {
+        const platform = createWebMockPlatform({
+            files: {'/work/nested/deep/scenario.xml': 'scenario'}
+        })
+
+        const entries = await platform.fs.list('/work')
+        expect(entries.map(entry => entry.path)).toEqual(['/work/nested'])
+    })
+})

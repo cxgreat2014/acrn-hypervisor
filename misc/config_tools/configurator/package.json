@@ -1,4 +1,5 @@
 {
+  "name": "acrn-configurator",
   "private": true,
   "version": "0.3.0",
   "author": {
@@ -8,13 +9,102 @@
   },
   "description": "ACRN Configurator",
   "workspaces": [
-    "packages/configurator",
-    "packages/vue-json-schema-form/**"
+    "third_party/vue-json-schema-form/utils",
+    "third_party/vue-json-schema-form/vue3/vue3-core",
+    "third_party/vue-json-schema-form/vue3/vue3-form-naive"
   ],
   "scripts": {
-    "dev": "yarn workspace acrn-configurator dev",
-    "build": "yarn workspace acrn-configurator build"
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test": "vitest run --config vitest.config.js",
+    "test:component": "vitest run --config vitest.config.js tests/frontend/components",
+    "test:e2e": "node --test --test-concurrency=1 --test-timeout=1800000 tests/e2e/*.e2e.js",
+    "test:unit:coverage": "vitest run --config vitest.config.js --coverage.enabled=true --coverage.provider=istanbul --coverage.reporter=json --coverage.reportsDirectory=coverage/vitest",
+    "test:e2e:coverage": "VITE_COVERAGE=true yarn tauri build --no-bundle && VITE_COVERAGE=true yarn build:web:coverage && E2E_COVERAGE=true VITE_COVERAGE=true node --test --test-concurrency=1 --test-timeout=1800000 tests/e2e/*.e2e.js && node scripts/e2e-coverage.cjs check",
+    "test:coverage": "yarn test:unit:coverage && yarn test:e2e:coverage && node scripts/coverage.cjs check",
+    "coverage:report": "node scripts/coverage.cjs report",
+    "coverage:e2e:report": "node scripts/e2e-coverage.cjs report",
+    "dev:web": "vite --force",
+    "build:web": "vite build",
+    "build:web:coverage": "VITE_COVERAGE=true yarn build:web",
+    "lint": "eslint src vite.config.js vitest.config.js eslint.config.mjs",
+    "lint:fix": "eslint src vite.config.js vitest.config.js eslint.config.mjs --fix",
+    "typecheck": "vue-tsc --noEmit",
+    "format": "prettier --write src vite.config.js vitest.config.js eslint.config.mjs package.json tsconfig.json",
+    "format:check": "prettier --check src vite.config.js vitest.config.js eslint.config.mjs package.json tsconfig.json"
   },
-  "dependencies": {},
+  "nyc": {
+    "extension": [
+      ".js",
+      ".ts",
+      ".vue"
+    ],
+    "include": [
+      "src/**"
+    ],
+    "exclude": [
+      "build/**",
+      "tests/**"
+    ]
+  },
+  "dependencies": {
+    "@lljj/vue3-form-naive": "^1.12.2",
+    "@popperjs/core": "^2.11.5",
+    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@vicons/fa": "^0.12.0",
+    "@vicons/utils": "^0.1.4",
+    "@vueform/slider": "^2.0.10",
+    "ajv-i18n": "^4.2.0",
+    "bootstrap": "^5.1.3",
+    "bootstrap-vue-3": "0.1.11",
+    "encoding": "^0.1.13",
+    "js-base64": "^3.7.2",
+    "lodash": "^4.17.21",
+    "naive-ui": "^2.28.1",
+    "node-fetch": "^2.6.7",
+    "pinia": "2.0.36",
+    "sass": "^1.50.0",
+    "vfonts": "^0.0.3",
+    "vue": "3.2.47",
+    "vue-router": "4.5.0"
+  },
+  "overrides": {
+    "sass": {
+      "chokidar": {
+        "braces": "3.0.3"
+      }
+    },
+    "vue": {
+      "postcss": {
+        "nanoid": "3.3.8"
+      }
+    }
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.4",
+    "@types/node": "^16.11.33",
+    "@vitejs/plugin-vue": "^2.3.1",
+    "@vitest/coverage-istanbul": "0.34.6",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "^22.1.0",
+    "nyc": "18.0.0",
+    "vite": "6.0.4",
+    "vite-plugin-istanbul": "8.0.0",
+    "vitest": "^0.34.6",
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-import-resolver-typescript": "^3.7.0",
+    "eslint-plugin-import": "^2.31.0",
+    "eslint-plugin-vue": "^9.32.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1",
+    "vue-tsc": "^2.1.10"
+  },
   "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
 }

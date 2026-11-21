@@ -213,7 +213,7 @@ def create_configurator_deb(version, build_dir):
     config_tools_path = Path(__file__).parent.parent / 'config_tools'
     configurator_path = config_tools_path / 'configurator'
     scenario_config_path = project_base / "misc" / "config_tools" / "scenario_config"
-    deb_dir = configurator_path / 'packages' / 'configurator' / 'src-tauri' / 'target' / 'release' / 'bundle' / 'deb'
+    deb_dir = configurator_path / 'src-tauri' / 'target' / 'release' / 'bundle' / 'deb'
 
     # clean old directory
     if os.path.isdir(deb_dir):
@@ -224,8 +224,9 @@ def create_configurator_deb(version, build_dir):
     add_cmd_list(cmd_list, 'python3 converter.py', scenario_config_path / "jsonschema")
     add_cmd_list(cmd_list, 'bash -c "xmllint --xinclude schema/datachecks.xsd > schema/allchecks.xsd"', config_tools_path)
     add_cmd_list(cmd_list, 'python3 -m build', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "rm -f ./configurator/packages/configurator/thirdLib/acrn_config_tools-3.0-py3-none-any.whl"', config_tools_path)
-    add_cmd_list(cmd_list, 'python3 packages/configurator/thirdLib/manager.py install', configurator_path)
+    add_cmd_list(cmd_list, 'python3 -m build configurator/engine/python', config_tools_path)
+    add_cmd_list(cmd_list, 'bash -c "rm -f ./configurator/public/third-party/acrn_config_tools-3.0-py3-none-any.whl ./configurator/public/third-party/acrn_configurator_engine-0.1.0-py3-none-any.whl"', config_tools_path)
+    add_cmd_list(cmd_list, 'python3 scripts/third_party_manager.py install', configurator_path)
     add_cmd_list(cmd_list, 'yarn', configurator_path)
     add_cmd_list(cmd_list, 'yarn build', configurator_path)
     run_cmd_list(cmd_list)
@@ -247,17 +248,19 @@ def clean_configurator_deb(version, build_dir):
     # get folder path
     project_base = Path(__file__).parent.parent.parent
     config_tools_path = Path(__file__).parent.parent / 'config_tools'
+    configurator_path = config_tools_path / 'configurator'
 
-    add_cmd_list(cmd_list, 'bash -c "find -name "*.log" -delete"', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "find -name "*.whl" -delete"', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "find -name "*.egg-info" -prune -exec rm -rf {} \\;"', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "find -name "node_modules" -prune -exec rm -rf {} \\;"', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "find -name "build" -prune -exec rm -rf {} \\;"', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "find -name "target" -prune -exec rm -rf {} \\;"', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "rm -rf dist"', config_tools_path)
+    engine_path = configurator_path / 'engine' / 'python'
+
+    # Remove generated outputs without deleting vendored third_party sources.
+    add_cmd_list(cmd_list, 'bash -c "find . -path ./configurator/third_party -prune -o -name "*.log" -delete"', config_tools_path)
+    add_cmd_list(cmd_list, "bash -c \"find . -path ./configurator/third_party -prune -o \\( -type d -name '__pycache__' -o -type d -path '*/src-tauri/gen' \\) -prune -exec rm -rf {} +\"", config_tools_path)
+    add_cmd_list(cmd_list, 'bash -c "rm -rf dist build acrn_config_tools.egg-info"', config_tools_path)
+    add_cmd_list(cmd_list, 'bash -c "rm -rf dist build src/acrn_configurator_engine.egg-info"', engine_path)
+    add_cmd_list(cmd_list, 'bash -c "rm -rf generated build dist coverage test-results public/third-party node_modules"', configurator_path)
+    add_cmd_list(cmd_list, 'bash -c "rm -rf target"', configurator_path / 'src-tauri')
     add_cmd_list(cmd_list, 'bash -c "rm -rf schema/sliced.xsd"', config_tools_path)
     add_cmd_list(cmd_list, 'bash -c "rm -rf schema/allchecks.xsd"', config_tools_path)
-    add_cmd_list(cmd_list, 'bash -c "python3 ./configurator/packages/configurator/thirdLib/manager.py clean"', config_tools_path)
     run_cmd_list(cmd_list)
     return
 

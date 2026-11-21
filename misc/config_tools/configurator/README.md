@@ -15,6 +15,31 @@ The Configurator can:
 For a task-oriented guide, see the
 [ACRN Configurator Tool tutorial](../../../doc/tutorials/acrn_configurator_tool.rst).
 
+## Application layout
+
+The single application root is `misc/config_tools/configurator/`; run its Yarn,
+Python-engine, and Cargo commands there rather than in a former
+`packages/configurator/` directory. The frontend is organized into:
+
+- `src/features/`: welcome and configuration pages, forms, and custom fields;
+- `src/domain/`: framework-independent Scenario, CAT, reference, schema,
+  validation, and save-pipeline logic;
+- `src/stores/`: scenario, validation, and workspace Pinia stores plus the
+  service-injection plugin;
+- `src/engine/`: the synchronous nine-operation `EnginePort`, DTOs, and Pyodide
+  adapter;
+- `src/platform/`: filesystem, dialog, history, window, and path ports with
+  Tauri and browser-mock implementations.
+
+`src/main.js` is the explicit composition root. It selects the platform, waits
+for Pyodide bootstrap, constructs `PyodideEngine`, and injects the engine and
+platform through `createServicePlugin({engine, platform})` before mounting Vue.
+Stores and components receive these as `$engine` and `$platform`; no global
+Configurator/Python facade or browser-global Pyodide runtime is used.
+
+See [the architecture guide](docs/architecture.md) and
+[the engine protocol](docs/engine-protocol.md) for dependency rules and DTOs.
+
 ## Supported platforms
 
 - Linux: Debian packages (`.deb`); AppImage and RPM bundles are also produced
@@ -31,7 +56,7 @@ Install the following tools before building from source:
 | Tool | Requirement |
 | --- | --- |
 | Git | Required by the build to determine the package version |
-| Python | 3.6 or newer, with `venv` and `pip` |
+| Python | 3.8 or newer (3.12 recommended), with `venv` and `pip` |
 | Node.js | Node.js 22 LTS is recommended |
 | Yarn | Yarn Classic 1.22 |
 | Rust | Rust 1.90 or newer, installed with `rustup` |
@@ -74,6 +99,40 @@ yarn install --frozen-lockfile
 On Windows, use `python` instead of `python3` and activate the virtual
 environment with the appropriate script under its `Scripts` directory.
 
+### Generated inputs and private Python wheels
+
+A clean build generates inputs in this order:
+
+1. Generate `schema/sliced.xsd`, `schema/allchecks.xsd`, and the frontend
+   `generated/scenario.json` from the XML Schema sources.
+   `generated/scenario.json` is the only supported generated frontend schema
+   input; `build/assets/scenario.json` is a stale legacy copy.
+2. Build the parent `acrn-config-tools` 3.0 distribution by running
+   `python -m build` from `misc/config_tools`.
+3. Build the independent `acrn-configurator-engine` 0.1.0 distribution by
+   running `python -m build configurator/engine/python` from the same directory.
+4. Run `python scripts/third_party_manager.py install` from this directory to
+   stage third-party runtime assets and both locally built wheels under
+   `public/third-party/`.
+5. Build the browser assets and native application.
+
+The parent wheel is `acrn_config_tools-3.0-py3-none-any.whl`; the engine wheel
+is `acrn_configurator_engine-0.1.0-py3-none-any.whl` and is built in
+`engine/python/dist/`. Clean-build scripts remove both stale staged copies
+before running the manager, ensuring that it copies fresh local wheels.
+Vendored upstream sources remain in `third_party/`; generated
+browser assets belong in `public/third-party/` and are served at `/third-party/`.
+
+These are two independent private distributions. Pyodide installs the parent
+wheel first and the engine wheel second, using their local `/third-party/`
+URLs and `micropip` with `deps=False`; it does not resolve either private wheel
+from a public package index. Python operations are imported from
+`acrn_configurator_engine.dispatch`.
+
+`src/main.js` imports `generated/scenario.json` directly; no schema copy under
+`build/assets/` is required. Fresh-checkout and fresh-download builds were not
+rerun for this documentation-only update.
+
 ## Build and run
 
 ### Build a Debian package on Linux
@@ -86,7 +145,8 @@ cd ../../..
 make configurator
 ```
 
-This target generates the schema assets, builds the `acrn-config-tools` wheel,
+This target generates the schema assets, builds the `acrn-config-tools` and
+`acrn-configurator-engine` wheels in that order, refreshes their staged copies,
 installs frontend third-party assets, builds the Vue application, and invokes
 the Tauri 2 bundler. The resulting package is copied to:
 
@@ -102,26 +162,32 @@ acrn-configurator
 ```
 
 Tauri's other Linux bundles remain under
-`misc/config_tools/configurator/packages/configurator/src-tauri/target/release/bundle/`.
+`misc/config_tools/configurator/src-tauri/target/release/bundle/`.
 
 ### Run in development mode
 
 Run one full build after cloning so that generated schemas and third-party
-assets are present. Then start Vite and the Tauri development application from
-this directory:
+assets are present. Then use the official Tauri development lifecycle from this
+directory:
 
 ```bash
 yarn dev
 ```
 
+`yarn dev` runs `tauri dev`, including its configured frontend lifecycle.
 Repeat `make configurator` after changing schema sources or generated
-third-party assets. Use `yarn build` for a direct frontend and Tauri release
-build when those generated inputs are already current.
+third-party assets. Use `yarn build` for a direct `tauri build` release build
+when those generated inputs are already current.
+
+For browser-only work, use `yarn dev:web` to start Vite or `yarn build:web` to
+produce browser assets without invoking Tauri. These commands do not create a
+native installer. Browser assets are written to `dist/`; Tauri release bundles
+are written below `src-tauri/target/release/bundle/`.
 
 ### Build on Windows
 
-From the repository root, generate the schemas and Python wheel, refresh the
-frontend assets, and invoke the Tauri build:
+From the repository root, generate the schemas and both Python wheels, refresh
+the frontend assets, and invoke the Tauri build:
 
 ```bat
 cd misc\config_tools
@@ -129,17 +195,21 @@ python scenario_config\schema_slicer.py
 python scenario_config\jsonschema\converter.py
 xmllint --xinclude schema\datachecks.xsd > schema\allchecks.xsd
 python -m build
-if exist configurator\packages\configurator\thirdLib\acrn_config_tools-3.0-py3-none-any.whl del configurator\packages\configurator\thirdLib\acrn_config_tools-3.0-py3-none-any.whl
+python -m build configurator\engine\python
+if exist configurator\public\third-party\acrn_config_tools-3.0-py3-none-any.whl del configurator\public\third-party\acrn_config_tools-3.0-py3-none-any.whl
+if exist configurator\public\third-party\acrn_configurator_engine-0.1.0-py3-none-any.whl del configurator\public\third-party\acrn_configurator_engine-0.1.0-py3-none-any.whl
 
 cd configurator
-python packages\configurator\thirdLib\manager.py install
+python scripts\third_party_manager.py install
 yarn install --frozen-lockfile
 yarn build
 ```
 
 Installers are written below
-`packages\configurator\src-tauri\target\release\bundle\msi` and
-`packages\configurator\src-tauri\target\release\bundle\nsis`.
+`src-tauri\target\release\bundle\msi` and
+`src-tauri\target\release\bundle\nsis`. CI builds these Windows packages,
+but the native WebDriver suite is Linux-specific. Windows installer/runtime
+behavior was not reverified for this documentation-only update.
 
 ## Configuration workflow and save behavior
 
@@ -170,35 +240,78 @@ Saving deliberately preserves your work even when validation fails:
 The source Board and Scenario files selected outside the working folder are
 never overwritten; saves target the working folder's own `scenario.xml`.
 
-## Unit and component tests
+## Frontend quality checks
 
-Run these commands from `misc/config_tools/configurator` with the Python virtual
-environment activated:
+Run the configured static checks from `misc/config_tools/configurator`:
 
 ```bash
-yarn workspace acrn-configurator test
-yarn workspace acrn-configurator test:component
-python -m unittest discover -s packages/configurator/tests -p "test_*.py"
-cargo test --manifest-path packages/configurator/src-tauri/Cargo.toml
-cargo fmt --check --manifest-path packages/configurator/src-tauri/Cargo.toml
+yarn lint
+yarn typecheck
+yarn format:check
+```
+
+`lint` checks source and frontend configuration files, including dependency
+boundaries. `typecheck` runs `vue-tsc --noEmit`. `format:check` checks the
+configured source and project files without rewriting them. The package provides
+`lint:fix` and `format` for deliberately scoped fixes; do not run repository-wide
+formatting.
+
+## Unit and component tests
+
+On a clean checkout, generate the XML Schema inputs and install the parent and
+editable engine packages before running Python tests. Do not rely on a frontend
+build to create these inputs:
+
+```bash
+cd ..
+python scenario_config/schema_slicer.py
+python scenario_config/jsonschema/converter.py
+xmllint --xinclude schema/datachecks.xsd > schema/allchecks.xsd
+python -m pip install .
+cd configurator
+python -m pip install --editable engine/python
+```
+
+Run the test commands from `misc/config_tools/configurator` with the Python
+virtual environment activated:
+
+```bash
+yarn test
+yarn test:component
+python -m unittest discover -s engine/python/tests -p "test_*.py"
+python -m unittest discover -s tests/python -p "test_*.py"
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo fmt --check --manifest-path src-tauri/Cargo.toml
 ```
 
 - `test` runs all JavaScript unit tests and rendered Vue component tests.
 - `test:component` runs only the rendered component suite.
-- The Python tests cover third-party download and archive handling.
+- `engine/python/tests` covers all nine engine operations and golden artifacts.
+- `tests/python` covers third-party download and archive handling; it is a
+  separate suite from the engine tests.
 - The Rust tests cover native history, file replacement, and Board path logic.
 
-## Native end-to-end tests
+## End-to-end tests
 
-The E2E suite drives the real Tauri application through `tauri-driver` and
-WebKitWebDriver. It does not replace application methods or infer native
-coverage from jsdom tests.
+The E2E suites drive real user workflows. The native suite drives the real Tauri
+application through `tauri-driver` and WebKitWebDriver. The browser suite drives
+the production web build in a real WebKit browser without launching Tauri.
+Neither suite replaces application methods or infers coverage from jsdom tests.
+
+Run both suites sequentially from `misc/config_tools/configurator`:
+
+```bash
+yarn test:e2e
+```
+
+The command executes `tests/e2e/*.e2e.js` one file at a time.
 
 ### Prerequisites
 
 - Linux with a graphical session, such as a desktop, WSLg, or an X virtual
   framebuffer;
 - a current non-instrumented release binary built with `make configurator`;
+- a current browser build in `dist/` (`yarn build:web`);
 - `tauri-driver` installed with Cargo;
 - WebKitWebDriver, provided on Debian/Ubuntu by `webkit2gtk-driver`.
 
@@ -209,16 +322,10 @@ sudo apt install -y webkit2gtk-driver
 cargo install tauri-driver --locked
 ```
 
-Run the suite from `misc/config_tools/configurator`:
-
-```bash
-yarn workspace acrn-configurator test:e2e
-```
-
-The suite uses temporary home, configuration, and working directories. File and
-folder chooser interactions are automated at the native IPC boundary; Board and
-Scenario discovery, validation, and writes still use the real backend. No
-manual interaction with an operating-system file dialog is required.
+The native suite uses temporary home, configuration, and working directories.
+File and folder chooser interactions are automated at the native IPC boundary;
+Board and Scenario discovery, validation, and writes still use the real backend.
+No manual interaction with an operating-system file dialog is required.
 
 Coverage includes common configuration and VM workflows, device and CAT
 editing, error reporting, invalid-Scenario saves, reloads, and every bundled
@@ -227,51 +334,83 @@ Board/Scenario XML round trip under `misc/config_tools/data`.
 Screenshots, driver logs, and failure diagnostics are written to:
 
 ```text
-packages/configurator/build/e2e-artifacts/
+test-results/e2e/
 ```
 
 The following environment variables override executable discovery:
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `TAURI_E2E_BINARY` | Configurator application under test | `packages/configurator/src-tauri/target/release/acrn-configurator` |
+| `TAURI_E2E_BINARY` | Configurator application under test | `src-tauri/target/release/acrn-configurator` |
 | `TAURI_DRIVER` | Tauri WebDriver adapter | `tauri-driver` |
 | `WEBKIT_WEBDRIVER` | Native WebKit driver | `WebKitWebDriver` |
 
-### Measure combined unit and native E2E coverage
-
-Instrumentation and coverage collection are separate steps. Build an
-instrumented application from the repository root, then run the combined gate:
-
-```bash
-cd ../../..
-VITE_COVERAGE=true make configurator
-cd misc/config_tools/configurator
-yarn workspace acrn-configurator test:coverage
-```
+### Measure unit and E2E coverage
 
 `VITE_COVERAGE=true` enables Istanbul instrumentation at build time.
-`test:coverage` runs the Vitest and native WebDriver suites, merges their
-coverage, and enforces at least 95% statement, branch, function, and line
-coverage for the frontend sources. The individual commands are also available:
+`test:coverage` runs the Vitest suite, then the instrumented E2E flow, then the
+combined gate:
 
 ```bash
-yarn workspace acrn-configurator test:unit:coverage
-yarn workspace acrn-configurator test:e2e:coverage
-yarn workspace acrn-configurator coverage:report
+yarn test:coverage
 ```
 
-`test:e2e:coverage` only collects native coverage; it does not enforce the 95%
-threshold by itself. `coverage:report` merges existing Vitest and E2E data and
-rebuilds the report without rerunning either suite. Run
-`node packages/configurator/scripts/coverage.cjs check` to check that existing
-data against the threshold. E2E bundle positions are mapped back to the
-original sources before merging, preventing duplicate statements caused by
-different Vitest and browser-bundle coordinates.
+`test:e2e:coverage` builds an instrumented native binary with
+`tauri build --no-bundle`, builds the instrumented browser bundle with
+`build:web:coverage` (Vite alone, so the browser suite never launches Tauri),
+runs both E2E suites sequentially with `E2E_COVERAGE=true`, and then runs the
+standalone E2E gate. The native build uses the same generated schema and
+third-party inputs as a normal Tauri build; run `make configurator` once after
+changing those inputs. The individual commands are also available:
 
-The combined text, HTML, and JSON summaries are written to
-`packages/configurator/build/coverage-report/`. Raw native diagnostics remain
-under `packages/configurator/build/e2e-artifacts/`.
+```bash
+yarn test:unit:coverage
+yarn test:e2e:coverage
+yarn coverage:e2e:report
+yarn coverage:report
+```
+
+The standalone gate requires at least 95% statements, branches, functions, and
+lines across the source-mapped native and browser data, and prints the exact
+hit/total counts and percentages. `E2E_COVERAGE_MIN` may raise the minimum but
+cannot lower the committed 95% default. The native suite's own post-run check
+uses `E2E_NATIVE_COVERAGE_MIN` (default 0), so raising the merged gate never
+fails a native-only run. No file is excluded: an uncovered source stays in the
+report and lowers the percentage.
+
+Both E2E inputs are canonicalized onto their original start position before
+they are merged. The source-map remap has no end-column data (it emits
+`Infinity`), which never matches the finite Vitest end columns, so merging the
+raw locations would count every shared statement and branch twice. A runtime
+`src` file whose source map resolves to no original position is recorded in
+`coverage/e2e/dropped.json`; the combined gate fails if that file is not
+measured by Vitest either, so it cannot disappear from both gates.
+
+Coverage inputs and reports are separated by directory:
+
+- `coverage/vitest/coverage-final.json`: unit/component input;
+- `coverage/e2e/native.json`: raw native WebDriver input;
+- `coverage/e2e/browser.json`: raw browser input;
+- `coverage/e2e/merged.json`: both E2E inputs remapped once with their embedded
+  source maps, canonicalized onto original start positions, and merged;
+- `coverage/e2e/dropped.json`: src files the remap could not resolve, checked by
+  the combined gate against the Vitest input;
+- `coverage/e2e/report/`: standalone all-E2E text, HTML, and JSON-summary
+  report;
+- `coverage/e2e/native-report/`: native-only source-mapped report for
+  transparency; it never bypasses the all-E2E gate;
+- `coverage/merged/coverage.json`: Vitest and E2E inputs canonicalized and
+  merged once for nyc;
+- `coverage/report/`: combined unit and E2E text, HTML, and JSON-summary
+  reports.
+
+`coverage:e2e:report` rebuilds the standalone E2E merged map and reports from
+the existing raw data. `coverage:report` merges the existing Vitest data with
+the already source-mapped E2E map and rebuilds the combined report without
+rerunning either suite. `scripts/coverage.cjs` does not remap E2E data a second
+time.
+
+Raw E2E diagnostics remain under `test-results/e2e/`.
 
 **Rebuild without `VITE_COVERAGE` before producing a release artifact.**
 
@@ -282,12 +421,16 @@ for pushes and pull requests that change the Configurator, its configuration
 schemas, or its packaging inputs. It can also be started manually with **Run
 workflow** in GitHub Actions.
 
-The workflow runs the JavaScript and Python tests, builds on Ubuntu 22.04 and
-Windows 2022, and uploads these artifacts for 30 days:
+The workflow generates schema inputs explicitly, installs the parent and
+editable engine packages, runs the JavaScript, engine Python, and manager Python
+suites, builds on Ubuntu 22.04 and Windows 2022, and uploads these artifacts for
+30 days:
 
 - `configurator-linux`: Debian, RPM, and AppImage packages;
 - `configurator-windows`: MSI and NSIS installers.
 
 Download artifacts from the completed workflow run on the repository's
 **Actions** page. These CI packages are unsigned development builds, not signed
-release installers.
+release installers. CI coverage does not remove the Linux-only native-E2E and
+fresh-checkout limitations described above; this documentation update did not
+perform a new Windows build or download and install a freshly produced package.

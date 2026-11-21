@@ -502,6 +502,38 @@ how to build the Debian package from source code.
       cd ~/acrn-work/acrn-hypervisor
       make configurator
 
+   The target generates the XML Schema resources and
+   ``configurator/generated/scenario.json``, builds the independent
+   ``acrn-config-tools`` 3.0 and ``acrn-configurator-engine`` 0.1.0 wheels in
+   that order, refreshes both staged copies under ``public/third-party``, and
+   then builds the frontend and native packages. At runtime, Pyodide installs
+   the parent wheel before the engine from local ``/third-party/`` URLs with
+   ``micropip`` ``deps=False``; neither private wheel comes from a public
+   package index. Browser assets go to ``configurator/dist`` and Tauri bundles
+   go to ``configurator/src-tauri/target/release/bundle`` before the Debian
+   package is copied to the repository-level ``build`` directory.
+
+   ``configurator/generated/scenario.json`` is the only supported generated
+   frontend schema input, and ``src/main.js`` imports it directly. No schema
+   copy under ``build/assets`` is required. Fresh-download and Windows installer
+   verification are outside the checks performed for this documentation update.
+
+   For frontend development checks, run these commands from
+   ``misc/config_tools/configurator`` after installing its dependencies:
+
+   .. code-block:: bash
+
+      yarn lint
+      yarn typecheck
+      yarn format:check
+      yarn test
+
+   The application uses the standard Tauri lifecycle: ``yarn dev`` runs
+   ``tauri dev`` and ``yarn build`` runs ``tauri build``. Use ``yarn dev:web``
+   or ``yarn build:web`` only for browser-only Vite work. Native E2E diagnostics
+   go to ``test-results/e2e``; combined coverage reports go to
+   ``coverage/report`` after running the documented coverage suites.
+
 #. Install the ACRN Configurator:
 
    .. code-block:: bash

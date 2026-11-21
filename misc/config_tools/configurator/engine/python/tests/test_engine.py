@@ -1,0 +1,336 @@
+import contextlib
+import copy
+import io
+import json
+from pathlib import Path
+import unittest
+
+from lxml import etree
+
+import data
+import schema
+from scenario_config.elementpath_overlay import evaluate_number_of_clos_id_needed
+from scenario_config.jsonschema.converter import XS2JS
+
+from acrn_configurator_engine.dispatch import METHOD_REGISTRY, dispatch
+
+
+DATA_DIR = Path(data.__file__).resolve().parent
+SCHEMA_DIR = Path(schema.__file__).resolve().parent
+WIRE_METHODS = {
+    "loadBoard",
+    "loadScenario",
+    "validateBoardStructure",
+    "validateScenarioStructure",
+    "validateScenario",
+    "generateLaunchScript",
+    "populateDefaultValues",
+    "generateConfigSummary",
+    "updateSchema",
+}
+
+
+class EngineOperationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.scenario_json_schema = json.dumps(
+            XS2JS(SCHEMA_DIR / "sliced.xsd", ["dynamicEnum"]).get_json_schema()
+        )
+        cls.board = (DATA_DIR / "generic_board/generic_board.xml").read_text(
+            encoding="utf-8"
+        )
+        cls.source_scenario = (DATA_DIR / "generic_board/shared.xml").read_text(
+            encoding="utf-8"
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            cls.populated = json.loads(
+                dispatch(
+                    "populateDefaultValues",
+                    {
+                        "scenario": cls.source_scenario,
+                        "scenarioJsonSchema": cls.scenario_json_schema,
+                    },
+                )
+            )
+        cls.scenario = cls.populated["xml"]
+
+    def call(self, method, payload):
+        # Native convert_result emits diagnostic JSON; it is not test output.
+        with contextlib.redirect_stdout(io.StringIO()):
+            return dispatch(method, payload)
+
+    def test_dispatcher_preserves_all_nine_wire_names(self):
+        self.assertEqual(WIRE_METHODS, set(METHOD_REGISTRY))
+
+    def test_load_board(self):
+        result = json.loads(
+            self.call(
+                "loadBoard",
+                {
+                    "board": self.board,
+                    "path": "generic_board.xml",
+                    "scenarioJsonSchema": self.scenario_json_schema,
+                },
+            )
+        )
+        self.assertEqual("generic_board.board.xml", result["boardInfo"]["name"])
+        self.assertEqual(self.board, result["boardInfo"]["content"])
+        self.assertIn("BIOS_INFO", result["boardInfo"])
+        self.assertIn("BASE_BOARD_INFO", result["boardInfo"])
+        self.assertEqual(
+            {"HV", "PreLaunchedVM", "ServiceVM", "PostLaunchedVM"},
+            set(result["scenarioJSONSchema"]),
+        )
+        for forms in result["scenarioJSONSchema"].values():
+            self.assertEqual({"BasicConfigType", "AdvancedConfigType"}, set(forms))
+
+    def test_load_scenario(self):
+        result = json.loads(
+            self.call(
+                "loadScenario",
+                {
+                    "scenario": self.source_scenario,
+                    "scenarioJsonSchema": self.scenario_json_schema,
+                },
+            )
+        )
+        scenario = result["acrn-config"]
+        self.assertIsInstance(scenario["vm"], list)
+        self.assertTrue(all(isinstance(vm["@id"], int) for vm in scenario["vm"]))
+        self.assertIn(
+            "POST_LAUNCHED_VM", {vm["load_order"] for vm in scenario["vm"]}
+        )
+
+    def test_populate_default_values(self):
+        result = json.loads(
+            self.call(
+                "populateDefaultValues",
+                {
+                    "scenario": self.source_scenario,
+                    "scenarioJsonSchema": self.scenario_json_schema,
+                },
+            )
+        )
+        self.assertEqual({"xml", "json"}, set(result))
+        self.assertIn("<acrn-config>", result["xml"])
+        self.assertIn("acrn-config", result["json"])
+
+    def test_validate_board_structure(self):
+        result = self.call("validateBoardStructure", {"board": self.board})
+        self.assertEqual("", result)
+
+    def test_validate_scenario_structure(self):
+        result = self.call(
+            "validateScenarioStructure", {"scenario": self.source_scenario}
+        )
+        self.assertEqual("", result)
+
+    def test_validate_scenario(self):
+        result = json.loads(
+            self.call(
+                "validateScenario",
+                {"board": self.board, "scenario": self.scenario},
+            )
+        )
+        self.assertEqual({"syntactic_errors", "semantic_errors"}, set(result))
+        self.assertIsInstance(result["syntactic_errors"], list)
+        self.assertIsInstance(result["semantic_errors"], list)
+        self.assertEqual([], result["syntactic_errors"])
+
+    def test_validate_scenario_reports_duplicate_service_vm(self):
+        root = etree.fromstring(self.scenario.encode("utf-8"))
+        service_copy = copy.deepcopy(root.findall("vm")[0])
+        service_copy.set("id", "1")
+        service_copy.find("name").text = "POST_STD_VM1"
+        root.replace(root.findall("vm")[1], service_copy)
+
+        result = json.loads(
+            self.call(
+                "validateScenario",
+                {
+                    "board": self.board,
+                    "scenario": etree.tostring(root, encoding="unicode"),
+                },
+            )
+        )
+
+        self.assertEqual([], result["syntactic_errors"])
+        self.assertEqual(
+            [
+                {
+                    "paths": ["/acrn-config/vm[1]", "/acrn-config/vm[2]"],
+                    "message": "There may be at most one Service VM, but more than one was configured. Verify only one VM's VM type is set to SERVICE_VM. ",
+                    "severity": "error",
+                }
+            ],
+            result["semantic_errors"],
+        )
+
+    def test_validate_scenario_reports_cat_clos_over_capacity(self):
+        root = etree.fromstring(self.scenario.encode("utf-8"))
+        self.add_over_capacity_cat_policies(root)
+
+        result = json.loads(
+            self.call(
+                "validateScenario",
+                {
+                    "board": self.board,
+                    "scenario": etree.tostring(root, encoding="unicode"),
+                },
+            )
+        )
+
+        self.assertEqual([], result["syntactic_errors"])
+        self.assertEqual(
+            [
+                {
+                    "paths": ["/acrn-config/hv/CACHE_REGION"],
+                    "message": "The current CAT configuration requires 8 CLOS IDs, which exceeds the capacity of the platform which supports 8 at most.",
+                    "severity": "error",
+                }
+            ],
+            result["semantic_errors"],
+        )
+
+    def test_validate_scenario_preserves_relative_assertions(self):
+        source = (DATA_DIR / "generic_board/partitioned.xml").read_text(
+            encoding="utf-8"
+        )
+        populated = json.loads(
+            self.call(
+                "populateDefaultValues",
+                {
+                    "scenario": source,
+                    "scenarioJsonSchema": self.scenario_json_schema,
+                },
+            )
+        )
+        root = etree.fromstring(populated["xml"].encode("utf-8"))
+        for vm in root.findall("vm"):
+            vm.find("vm_type").text = "RTVM"
+
+        result = json.loads(
+            self.call(
+                "validateScenario",
+                {
+                    "board": self.board,
+                    "scenario": etree.tostring(root, encoding="unicode"),
+                },
+            )
+        )
+
+        self.assertEqual([], result["syntactic_errors"])
+        self.assertIn(
+            {
+                "paths": [
+                    "/acrn-config/vm[1]/vm_type",
+                    "/acrn-config/vm[2]/vm_type",
+                ],
+                "message": "ACRN supports at most one pre-launched RTVM. Multiple pre-launched VMs [PRE_STD_VM0, PRE_STD_VM1] are defined as RTVMs. Adjust the VM type of these VMs to Standard to fix this.",
+                "severity": "warning",
+            },
+            result["semantic_errors"],
+        )
+
+    @staticmethod
+    def add_over_capacity_cat_policies(root):
+        root.find("hv/FEATURES/RDT/RDT_ENABLED").text = "y"
+        region = etree.SubElement(root.find("hv"), "CACHE_REGION")
+        allocation = etree.SubElement(region, "CACHE_ALLOCATION")
+        etree.SubElement(allocation, "CACHE_ID").text = "0x0"
+        etree.SubElement(allocation, "CACHE_LEVEL").text = "3"
+
+        for vcpu in range(8):
+            policy = etree.SubElement(allocation, "POLICY")
+            etree.SubElement(policy, "VM").text = "POST_STD_VM1"
+            etree.SubElement(policy, "VCPU").text = str(vcpu)
+            etree.SubElement(policy, "TYPE").text = "Unified"
+            etree.SubElement(policy, "CLOS_MASK").text = hex(1 << vcpu)
+
+    def test_number_of_clos_id_needed_unwraps_elementpath4_node(self):
+        import elementpath
+
+        root = etree.fromstring(self.scenario.encode("utf-8"))
+        self.add_over_capacity_cat_policies(root)
+
+        class FunctionArgument:
+            @staticmethod
+            def get_argument(context=None, index=0):
+                return elementpath.ElementNode(root)
+
+        self.assertEqual(
+            8, evaluate_number_of_clos_id_needed(FunctionArgument())
+        )
+
+    def test_generate_launch_script(self):
+        result = json.loads(
+            self.call(
+                "generateLaunchScript",
+                {"board": self.board, "scenario": self.scenario},
+            )
+        )
+        self.assertEqual(
+            {"launch_user_vm_id1.sh", "launch_user_vm_id2.sh"}, set(result)
+        )
+        for script in result.values():
+            self.assertTrue(script.startswith("#!/bin/bash\n"))
+
+    def test_generate_config_summary(self):
+        result = self.call(
+            "generateConfigSummary",
+            {"board": self.board, "scenario": self.scenario},
+        )
+        self.assertIsInstance(result, str)
+        self.assertIn("POST_STD_VM1", result)
+        self.assertIn("POST_RT_VM1", result)
+
+    def test_update_schema(self):
+        result = json.loads(
+            self.call("updateSchema", {"board": self.board, "scenario": []})
+        )
+        self.assertIsInstance(result, list)
+        self.assertTrue(result)
+        self.assertTrue(all(isinstance(device, str) for device in result))
+        self.assertEqual(result, sorted(set(result)))
+        self.assertFalse(any(device.startswith("00:00.0") for device in result))
+
+    def test_dispatcher_accepts_json_payload(self):
+        payload = json.dumps(
+            {
+                "scenario": self.source_scenario,
+                "scenarioJsonSchema": self.scenario_json_schema,
+            }
+        )
+        result = json.loads(self.call("loadScenario", payload))
+        self.assertIn("acrn-config", result)
+
+    def test_dispatcher_rejects_unknown_method(self):
+        with self.assertRaisesRegex(
+            ValueError, "^Unknown engine method: notAnEngineMethod$"
+        ):
+            dispatch("notAnEngineMethod", {})
+
+    def test_dispatcher_rejects_non_object_payload(self):
+        for payload in ([], None, 1, True):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(
+                    TypeError, "^Engine payload must be a JSON object[.]$"
+                ):
+                    dispatch("loadScenario", payload)
+
+    def test_dispatcher_propagates_missing_required_fields(self):
+        with self.assertRaises(KeyError) as raised:
+            dispatch("loadScenario", {"scenario": self.source_scenario})
+        self.assertEqual("scenarioJsonSchema", raised.exception.args[0])
+
+        with self.assertRaises(KeyError) as raised:
+            dispatch("validateScenario", {"board": self.board})
+        self.assertEqual("scenario", raised.exception.args[0])
+
+    def test_dispatcher_rejects_malformed_json_payload(self):
+        with self.assertRaises(json.JSONDecodeError):
+            dispatch("loadScenario", "{")
+
+
+if __name__ == "__main__":
+    unittest.main()

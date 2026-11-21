@@ -415,7 +415,7 @@ def main():
         config_tools = config_tools.parent
 
     schema_file = config_tools / 'schema' / 'sliced.xsd'
-    json_schema_file = config_tools / 'configurator' / 'packages' / 'configurator' / 'build' / 'assets' / 'scenario.json'
+    json_schema_file = config_tools / 'configurator' / 'generated' / 'scenario.json'
     json_schema_file.parent.mkdir(parents=True, exist_ok=True)
 
     # Convert XSD to JSON Schema

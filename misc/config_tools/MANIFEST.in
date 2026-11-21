@@ -1,4 +1,6 @@
 graft data
 graft schema
 graft launch_config
-include configurator/build/assets/scenario.json
+
+global-exclude *.pyc *.pyo
+global-exclude __pycache__/* */__pycache__/*
