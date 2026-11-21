@@ -222,6 +222,43 @@ describe('scenario VM action guards', () => {
             .toEqual([{vm_name: ''}, {vm_name: ''}])
     })
 
+    it('renames references from the remembered name after a transient clear', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {
+                vuart_connections: {
+                    vuart_connection: [{endpoint: [{vm_name: 'OLD'}, {vm_name: 'KEEP'}]}]
+                }
+            },
+            vm: [{'@id': 0, name: 'OLD', load_order: 'PRE_LAUNCHED_VM'}]
+        }
+        store.activeVmId = 0
+
+        store.renameVm('OLD', '')
+        expect(store.doc.hv.vuart_connections.vuart_connection[0].endpoint[0].vm_name).toBe('OLD')
+
+        store.renameVm('', 'NEW')
+        expect(store.doc.hv.vuart_connections.vuart_connection[0].endpoint[0].vm_name).toBe('NEW')
+    })
+
+    it('removes references from the remembered name when a cleared VM is deleted', () => {
+        const store = useScenarioStore()
+        store.doc = {
+            hv: {
+                vuart_connections: {
+                    vuart_connection: [{endpoint: [{vm_name: 'OLD'}, {vm_name: 'KEEP'}]}]
+                }
+            },
+            vm: [{'@id': 0, name: 'OLD', load_order: 'PRE_LAUNCHED_VM'}]
+        }
+        store.activeVmId = 0
+
+        store.renameVm('OLD', '')
+        store.removeVm(0)
+
+        expect(store.doc.hv.vuart_connections.vuart_connection).toEqual([])
+    })
+
     it('loads a Scenario without vm elements and can add a VM', () => {
         const store = useScenarioStore()
 

@@ -36,6 +36,8 @@ export const useScenarioStore = defineStore('scenario', {
         activeVmId: -1 as VmId,
         dirty: false,
         revision: 0,
+        // Last non-empty name of a VM whose name field is currently cleared.
+        pendingVmNames: {} as Record<VmId, string>,
     }),
     getters: {
         activeVm(state): ScenarioDoc | null {
@@ -79,6 +81,7 @@ export const useScenarioStore = defineStore('scenario', {
             this.doc = null
             this.activeVmId = -1
             this.dirty = false
+            this.pendingVmNames = {}
             this.revision++
         },
         correctCatSwitches(): void {
@@ -136,6 +139,7 @@ export const useScenarioStore = defineStore('scenario', {
             this.doc = doc
             this.activeVmId = -1
             this.dirty = false
+            this.pendingVmNames = {}
             this.revision++
         },
         async loadBoardFromFile(
@@ -235,9 +239,16 @@ export const useScenarioStore = defineStore('scenario', {
                 // An empty name is a transient state while the user edits the
                 // field. Deleting references here would silently destroy
                 // IVSHMEM, vUART and CAT entries; explicit VM deletion goes
-                // through removeVm.
-                if (oldName && data.name && oldName !== data.name) {
+                // through removeVm. Remember the last real name so typing a new
+                // name afterwards still rewrites the references.
+                if (!data.name && oldName) {
+                    this.pendingVmNames[vmId] = oldName
+                } else if (data.name && oldName && oldName !== data.name) {
                     renameVmReferences(this.doc, oldName, data.name)
+                    delete this.pendingVmNames[vmId]
+                } else if (data.name && !oldName && this.pendingVmNames[vmId]) {
+                    renameVmReferences(this.doc, this.pendingVmNames[vmId], data.name)
+                    delete this.pendingVmNames[vmId]
                 }
                 if (data.vm_type !== 'RTVM') {
                     data.cpu_affinity?.pcpu?.forEach((pcpu: ScenarioDoc) => {
@@ -256,8 +267,14 @@ export const useScenarioStore = defineStore('scenario', {
             if (!this.doc) {
                 return
             }
-            if (oldName && newName && oldName !== newName) {
+            if (!newName && oldName) {
+                this.pendingVmNames[this.activeVmId] = oldName
+            } else if (newName && !oldName && this.pendingVmNames[this.activeVmId]) {
+                renameVmReferences(this.doc, this.pendingVmNames[this.activeVmId], newName)
+                delete this.pendingVmNames[this.activeVmId]
+            } else if (oldName && newName && oldName !== newName) {
                 renameVmReferences(this.doc, oldName, newName)
+                delete this.pendingVmNames[this.activeVmId]
             }
             this.dirty = true
             this.revision++
@@ -305,7 +322,12 @@ export const useScenarioStore = defineStore('scenario', {
             const removed = this.doc.vm.filter((vm: ScenarioDoc) =>
                 vm['@id'] === vmId ||
                 (selected.load_order === 'SERVICE_VM' && vm.load_order === 'POST_LAUNCHED_VM'))
-            removed.forEach((vm: ScenarioDoc) => removeVmReferences(this.doc!, vm.name))
+            removed.forEach((vm: ScenarioDoc) => {
+                const referenceNames = [vm.name, this.pendingVmNames[vm['@id']]]
+                    .filter((name: string | undefined) => Boolean(name))
+                referenceNames.forEach(name => removeVmReferences(this.doc!, name as string))
+                delete this.pendingVmNames[vm['@id']]
+            })
             const removedIds = new Set(removed.map((vm: ScenarioDoc) => vm['@id']))
             this.doc.vm = this.doc.vm.filter((vm: ScenarioDoc) => !removedIds.has(vm['@id']))
             this.activeVmId = -1
