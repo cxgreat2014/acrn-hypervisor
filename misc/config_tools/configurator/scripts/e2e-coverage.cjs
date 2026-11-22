@@ -90,6 +90,25 @@ function emptyInputReason() {
         : 'The suite wrote no coverage; run it with E2E_COVERAGE=true.';
 }
 
+function nativeCoverageFiles() {
+    const shards = fs.readdirSync(e2eDir)
+        .filter(name => /^native-\d+\.json$/.test(name))
+        .sort();
+    if (shards.length > 0) {
+        return shards.map(name => path.join(e2eDir, name));
+    }
+    return [path.join(e2eDir, 'native.json')];
+}
+
+function readMergedRawCoverage(name, files) {
+    const {createCoverageMap} = loadRootDependency('istanbul-lib-coverage');
+    const merged = createCoverageMap({});
+    for (const file of files) {
+        merged.merge(readRawCoverage(name, file));
+    }
+    return merged.toJSON();
+}
+
 function readRawCoverage(name, file) {
     if (!fs.existsSync(file)) {
         const reason = process.env.E2E_COVERAGE === 'true'
@@ -236,11 +255,20 @@ async function main() {
     const {createCoverageMap} = loadRootDependency('istanbul-lib-coverage');
     const maps = [];
     const droppedByInput = {};
-    for (const [name, file] of INPUTS) {
-        const remapped = await remapRawCoverage(name, readRawCoverage(name, file));
-        maps.push(remapped.map);
-        droppedByInput[name] = remapped.dropped;
+    const nativeFiles = nativeCoverageFiles();
+    if (nativeFiles.length > 1) {
+        console.log(`Merging ${nativeFiles.length} native E2E coverage shards.`);
     }
+    const nativeRemapped = await remapRawCoverage(
+        'native', readMergedRawCoverage('native', nativeFiles));
+    maps.push(nativeRemapped.map);
+    droppedByInput.native = nativeRemapped.dropped;
+
+    const browserFile = path.join(e2eDir, 'browser.json');
+    const browserRemapped = await remapRawCoverage(
+        'browser', readRawCoverage('browser', browserFile));
+    maps.push(browserRemapped.map);
+    droppedByInput.browser = browserRemapped.dropped;
     // Both raw maps describe the same source positions, but any duplicate
     // position inside one payload must still be folded so the denominators
     // describe real source positions. This also replaces the remap's Infinity

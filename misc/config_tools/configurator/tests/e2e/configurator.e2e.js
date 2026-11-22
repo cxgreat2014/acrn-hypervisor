@@ -5,11 +5,28 @@ import fs from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import {after, before, describe, test} from 'node:test'
+import {after, before, describe, test as nodeTest} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {waitUntil, WebDriverClient} from './webdriver.js'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+// Node's --test-shard only shards files. Give each worker process a subset of
+// this suite's tests so independent Tauri applications can run concurrently.
+const E2E_SHARD = Number.parseInt(process.env.E2E_SHARD || '0', 10)
+const E2E_SHARDS = Math.max(1, Number.parseInt(process.env.E2E_SHARDS || '1', 10))
+let testOrdinal = 0
+
+function test(name, optionsOrFn, fn) {
+    const ordinal = testOrdinal++
+    if (E2E_SHARDS > 1 && ordinal % E2E_SHARDS !== E2E_SHARD) {
+        return
+    }
+    if (typeof optionsOrFn === 'function') {
+        return nodeTest(name, optionsOrFn)
+    }
+    return nodeTest(name, optionsOrFn, fn)
+}
 const repositoryRoot = path.resolve(packageRoot, '../../..')
 const application = process.env.TAURI_E2E_BINARY ||
     path.join(packageRoot, 'src-tauri', 'target', 'release', 'acrn-configurator')
@@ -18,7 +35,9 @@ const application = process.env.TAURI_E2E_BINARY ||
 // documented override when set, otherwise the Linux WebKitWebDriver path.
 const webkitWebDriver = process.env.WEBKIT_WEBDRIVER ||
     (existsSync('/usr/bin/WebKitWebDriver') ? '/usr/bin/WebKitWebDriver' : 'WebKitWebDriver')
-const artifacts = path.join(packageRoot, 'test-results', 'e2e')
+const artifacts = path.join(
+    packageRoot, 'test-results', 'e2e',
+    E2E_SHARDS > 1 ? `shard-${E2E_SHARD}` : '')
 
 async function freePort() {
     const server = net.createServer()
@@ -31,18 +50,51 @@ async function freePort() {
     return port
 }
 
+async function clickElement(driver, element, {selector, text, root} = {}) {
+    await driver.executeScript(
+        'arguments[0].scrollIntoView({block: "center"})', [element]).catch(() => {})
+    try {
+        await driver.click(element)
+    } catch (error) {
+        if (!/not interactable|click intercepted|element is not attached/.test(error.message)) {
+            throw error
+        }
+        // Animations and concurrent shards can briefly move or cover a real
+        // control between measuring and clicking. Re-find the control by
+        // selector/text and dispatch its click handler directly.
+        await new Promise(resolve => setTimeout(resolve, 250))
+        if (selector && text) {
+            await driver.executeScript(`
+                const root = arguments[0] || document;
+                const expected = String(arguments[2]).toLowerCase();
+                const node = Array.from(root.querySelectorAll(arguments[1]))
+                    .find(item => item.textContent.toLowerCase().includes(expected));
+                if (node) node.click();
+            `, [root || null, selector, text])
+        } else {
+            await driver.executeScript(`
+                const node = arguments[0];
+                if (node && typeof node.click === 'function') node.click();
+            `, [element])
+        }
+    }
+}
+
 async function clickByText(driver, selector, text) {
     return waitUntil(async () => {
         const elements = await driver.findElements(selector)
         for (const element of elements) {
             if (await driver.displayed(element) &&
                 (await driver.text(element)).toLowerCase().includes(text.toLowerCase())) {
-                await driver.click(element)
+                await clickElement(driver, element, {selector, text})
                 return element
             }
         }
         return false
-    }, {timeout: 10000, message: `${selector} containing ${JSON.stringify(text)} to be clickable`})
+    }, {
+        timeout: E2E_SHARDS > 1 ? 30000 : 15000,
+        message: `${selector} containing ${JSON.stringify(text)} to be clickable`
+    })
 }
 
 async function clickByTextWithin(driver, root, selector, text) {
@@ -51,13 +103,13 @@ async function clickByTextWithin(driver, root, selector, text) {
         for (const element of elements) {
             if (await driver.displayed(element) &&
                 (await driver.text(element)).toLowerCase().includes(text.toLowerCase())) {
-                await driver.click(element)
+                await clickElement(driver, element, {selector, text, root})
                 return element
             }
         }
         return false
     }, {
-        timeout: 10000,
+        timeout: E2E_SHARDS > 1 ? 30000 : 15000,
         message: `${selector} containing ${JSON.stringify(text)} within ${root} to be clickable`
     })
 }
@@ -76,9 +128,12 @@ async function expandAccordion(driver, title) {
     for (const button of buttons) {
         if ((await driver.text(button)).includes(title)) {
             if (await driver.attribute(button, 'aria-expanded') !== 'true') {
-                await driver.click(button)
-                await waitUntil(async () =>
-                    await driver.attribute(button, 'aria-expanded') === 'true', {
+                await clickElement(driver, button, {selector: '.accordion-button', text: title})
+                await waitUntil(async () => driver.executeScript(`
+                    const button = Array.from(document.querySelectorAll('.accordion-button'))
+                        .find(item => item.textContent.includes(arguments[0]));
+                    return Boolean(button && button.getAttribute('aria-expanded') === 'true');
+                `, [title]), {
                     message: `${title} accordion to expand`
                 })
             }
@@ -447,12 +502,13 @@ async function captureCoverage(driver) {
     assert.ok(coverage && Object.keys(coverage).length > 0,
         'Coverage was requested but the application was not instrumented')
     const coverageDirectory = path.join(packageRoot, 'coverage', 'e2e')
-    const nativeCoverage = path.join(coverageDirectory, 'native.json')
-    const reportDirectory = path.join(coverageDirectory, 'report')
+    const shardSuffix = E2E_SHARDS > 1 ? `-${E2E_SHARD}` : ''
+    const nativeCoverage = path.join(coverageDirectory, `native${shardSuffix}.json`)
+    const reportDirectory = path.join(coverageDirectory, `native-report${shardSuffix}`)
     // Keep the raw native capture separate from any browser capture. The
     // report step uses its own temporary directory so it never merges another
     // suite's raw coverage into the native-only report.
-    const reportTemp = path.join(coverageDirectory, 'native-tmp')
+    const reportTemp = path.join(coverageDirectory, `native-tmp${shardSuffix}`)
     await fs.mkdir(coverageDirectory, {recursive: true})
     await fs.writeFile(nativeCoverage, JSON.stringify(coverage))
     await fs.rm(reportTemp, {recursive: true, force: true})

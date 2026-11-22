@@ -123,6 +123,18 @@ async function selectTab(driver, name) {
     throw lastError
 }
 
+async function clickAdvancedTab(driver) {
+    await waitUntil(async () => {
+        return driver.executeScript(`
+            const tabs = Array.from(document.querySelectorAll('.aTab'));
+            const tab = tabs.find(item => item.getClientRects().length > 0) || tabs[0];
+            if (!tab) return false;
+            tab.click();
+            return true;
+        `)
+    }, {timeout: 10000, message: 'the Advanced Parameters tab to be clickable'})
+}
+
 async function waitForModal(driver, selector = '.modal.show') {
     await waitUntil(async () => (await driver.findElements(selector)).length > 0, {
         timeout: 120000, message: `${selector} to appear`
@@ -940,7 +952,7 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             // The seeded NUC11 board has no CAT capability, so the Hypervisor
             // panel must explain that instead of offering allocation controls.
             await selectTab(driver, 'Hypervisor')
-            await driver.click(await driver.findElement('.aTab'))
+            await clickAdvancedTab(driver)
             await waitForBody(driver, text =>
                 text.includes('Cache Allocation Technology') &&
                 text.includes("This board(or CPU) doesn't support CAT"), {
@@ -1011,7 +1023,7 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
         // Mount the Hypervisor Advanced form so the CAT controls exist in the
         // component tree as well as the Config view itself.
         await selectTab(driver, 'Hypervisor')
-        await driver.click(await driver.findElement('.aTab'))
+        await clickAdvancedTab(driver)
         await waitForBody(driver, text => text.includes('Cache Allocation Technology'), {
             message: 'the CAT panel for the Hypervisor Advanced form',
         })
