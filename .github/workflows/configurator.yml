@@ -28,7 +28,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -178,6 +178,92 @@ jobs:
           Set-Location configurator
           python scripts/third_party_manager.py install
           yarn build
+
+      - name: Install Windows WebDriver tooling
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo install tauri-driver --locked
+          "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+          $webviewRoot = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
+          $version = Get-ChildItem -Path $webviewRoot -Directory |
+            Where-Object { $_.Name -match '^\d+\.' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1 -ExpandProperty Name
+          if (-not $version) { throw 'WebView2 runtime version was not found.' }
+
+          $driverDir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
+          New-Item -ItemType Directory -Path $driverDir -Force | Out-Null
+          $downloaded = $false
+          foreach ($base in @(
+              'https://msedgedriver.microsoft.com',
+              'https://msedgedriver.azureedge.net')) {
+            try {
+              Invoke-WebRequest -Uri "$base/$version/edgedriver_win64.zip" `
+                -OutFile (Join-Path $driverDir 'driver.zip') -UseBasicParsing
+              $downloaded = $true
+              break
+            } catch {
+              Write-Warning "msedgedriver download failed from $base for $version"
+            }
+          }
+          if (-not $downloaded) { throw "Could not download msedgedriver $version." }
+          Expand-Archive -Path (Join-Path $driverDir 'driver.zip') `
+            -DestinationPath $driverDir -Force
+          "MSEDGEDRIVER=$(Join-Path $driverDir 'msedgedriver.exe')" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run Windows WebView2 end-to-end tests
+        if: matrix.platform == 'windows'
+        shell: bash
+        env:
+          TAURI_DRIVER: tauri-driver
+          TAURI_E2E_BINARY: ${{ github.workspace }}/misc/config_tools/configurator/src-tauri/target/release/acrn-configurator.exe
+        run: |
+          node --test --test-concurrency=1 --test-timeout=1800000 tests/e2e/windows.e2e.js
+
+      - name: Smoke-test the MSI installer
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = Get-ChildItem -Path 'src-tauri/target/release/bundle/msi/*.msi' |
+            Select-Object -First 1
+          $install = Start-Process msiexec.exe -ArgumentList @(
+            '/i', "`"$($msi.FullName)`"", '/qn', '/norestart') -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) {
+            throw "MSI install failed with exit code $($install.ExitCode)."
+          }
+
+          $roots = @(
+            $env:ProgramFiles,
+            ${env:ProgramFiles(x86)},
+            (Join-Path $env:LOCALAPPDATA 'Programs'))
+          $exe = $null
+          foreach ($root in $roots) {
+            $candidate = Get-ChildItem -Path $root -Filter 'acrn-configurator.exe' `
+              -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($candidate) {
+              $exe = $candidate
+              break
+            }
+          }
+          if (-not $exe) { throw 'The installed acrn-configurator.exe was not found.' }
+
+          $process = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 15
+          if ($process.HasExited) {
+            throw 'The installed Configurator exited during the smoke test.'
+          }
+          Stop-Process -Id $process.Id -Force
+
+          $uninstall = Start-Process msiexec.exe -ArgumentList @(
+            '/x', "`"$($msi.FullName)`"", '/qn', '/norestart') -Wait -PassThru
+          if ($uninstall.ExitCode -notin @(0, 3010)) {
+            throw "MSI uninstall failed with exit code $($uninstall.ExitCode)."
+          }
 
       - name: Upload Linux packages
         if: matrix.platform == 'linux'

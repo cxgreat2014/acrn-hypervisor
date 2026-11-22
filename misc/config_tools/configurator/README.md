@@ -45,7 +45,7 @@ See [the architecture guide](docs/architecture.md) and
 - Linux: Debian packages (`.deb`); AppImage and RPM bundles are also produced
   when their build tools are available.
 - Windows 10 and 11: MSI and NSIS installers when built on Windows.
-- The native WebDriver test suite is Linux-specific and uses WebKitGTK.
+- Native WebDriver tests run on Linux/WebKitGTK and Windows/WebView2.
 
 ## Development setup
 
@@ -208,8 +208,8 @@ yarn build
 Installers are written below
 `src-tauri\target\release\bundle\msi` and
 `src-tauri\target\release\bundle\nsis`. CI builds these Windows packages,
-but the native WebDriver suite is Linux-specific. Windows installer/runtime
-behavior was not reverified for this documentation-only update.
+runs the WebView2 WebDriver suite against the release executable, and
+silently installs/launches/uninstalls the MSI as a smoke test.
 
 ## Configuration workflow and save behavior
 
@@ -293,27 +293,37 @@ cargo fmt --check --manifest-path src-tauri/Cargo.toml
 
 ## End-to-end tests
 
-The E2E suites drive real user workflows. The native suite drives the real Tauri
-application through `tauri-driver` and WebKitWebDriver. The browser suite drives
-the production web build in a real WebKit browser without launching Tauri.
-Neither suite replaces application methods or infers coverage from jsdom tests.
+The E2E suites drive real user workflows. The native suites drive the real Tauri
+application through `tauri-driver`: WebKitGTK on Linux and WebView2/msedgedriver
+on Windows. The browser suite drives the production web build in a real WebKit
+browser without launching Tauri. Neither suite replaces application methods or
+infers coverage from jsdom tests.
 
-Run both suites sequentially from `misc/config_tools/configurator`:
+The native suites need the test-only IPC hooks, so build the application with:
+
+```bash
+yarn build:e2e
+```
+
+Then run the suites sequentially from `misc/config_tools/configurator`:
 
 ```bash
 yarn test:e2e
 ```
 
-The command executes `tests/e2e/*.e2e.js` one file at a time.
+The command executes `tests/e2e/configurator.e2e.js`,
+`tests/e2e/browser.e2e.js`, and `tests/e2e/windows.e2e.js` one file at a time.
+The Windows file skips itself on non-Windows hosts.
 
 ### Prerequisites
 
 - Linux with a graphical session, such as a desktop, WSLg, or an X virtual
-  framebuffer;
-- a current non-instrumented release binary built with `make configurator`;
+  framebuffer, or Windows 10/11 with the WebView2 runtime;
+- a current non-instrumented release binary built with `yarn build:e2e`;
 - a current browser build in `dist/` (`yarn build:web`);
 - `tauri-driver` installed with Cargo;
-- WebKitWebDriver, provided on Debian/Ubuntu by `webkit2gtk-driver`.
+- WebKitWebDriver, provided on Debian/Ubuntu by `webkit2gtk-driver`, or
+  msedgedriver matching the installed WebView2 runtime on Windows.
 
 Install the drivers with:
 
@@ -341,9 +351,10 @@ The following environment variables override executable discovery:
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `TAURI_E2E_BINARY` | Configurator application under test | `src-tauri/target/release/acrn-configurator` |
+| `TAURI_E2E_BINARY` | Configurator application under test | `src-tauri/target/release/acrn-configurator[.exe]` |
 | `TAURI_DRIVER` | Tauri WebDriver adapter | `tauri-driver` |
-| `WEBKIT_WEBDRIVER` | Native WebKit driver | `WebKitWebDriver` |
+| `WEBKIT_WEBDRIVER` | Linux native WebKit driver | `WebKitWebDriver` |
+| `MSEDGEDRIVER` | Windows WebView2 driver | `msedgedriver.exe` |
 
 ### Measure unit and E2E coverage
 

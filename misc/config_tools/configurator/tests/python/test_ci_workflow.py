@@ -42,6 +42,20 @@ class WorkflowPinTests(unittest.TestCase):
             self.assertIn(command, workflow,
                           f'the workflow must run: {command}')
 
+    def test_windows_workflow_runs_webdriver_and_installer_smoke(self):
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        for token in ['tests/e2e/windows.e2e.js', 'msedgedriver',
+                      'msiexec.exe', 'cargo install tauri-driver']:
+            self.assertIn(token, workflow,
+                          f'the Windows workflow must exercise: {token}')
+
+    def test_e2e_builds_enable_the_test_feature(self):
+        package = json.loads(
+            (CONFIGURATOR_ROOT / 'package.json').read_text(encoding='utf-8'))
+        scripts = package['scripts']
+        self.assertIn('--features e2e', scripts['build:e2e'])
+        self.assertIn('--features e2e', scripts['test:e2e:coverage'])
+
     def test_linux_artifact_uploads_one_deb_glob(self):
         workflow = WORKFLOW.read_text(encoding='utf-8')
         deb_globs = [line.strip() for line in workflow.splitlines()
