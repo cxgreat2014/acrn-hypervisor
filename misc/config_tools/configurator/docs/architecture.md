@@ -90,7 +90,7 @@ misc/config_tools/configurator/
     ├── state.rs               # AppState and Workspace
     ├── config.rs              # UserConfig and corrupt-config protection
     ├── fsutil.rs              # Atomic replacement and directory traversal
-    └── error.rs               # CommandResult<T> = Result<T, String>
+    └── error.rs               # CommandError {code, message}; CommandResult<T>
 ```
 
 `ConfigForm.vue` is the wrapper around `@lljj/vue3-form-naive`; custom fields
@@ -274,12 +274,42 @@ failures clean up temporary files.
 
 The IPC surface is limited to the scoped filesystem commands, the workspace and
 dialog commands (`pick_workspace`, `approve_workspace`, `open_workspace`,
-`pick_import_file`), history commands, `get_home`, and `open_devtools`. The
-command error contract is still `Result<T, String>`, not structured
-`{code, message}` errors. Release builds compile without developer tools and
-apply the Content Security Policy declared in `src-tauri/tauri.conf.json`.
-The `e2e_*` commands are inert unless the application is started with
-`ACRN_CONFIGURATOR_E2E=1`.
+`pick_import_file`), history commands, `get_home`, and `open_devtools`.
+Release builds compile without developer tools and apply the Content Security
+Policy declared in `src-tauri/tauri.conf.json`. The `e2e_*` commands are inert
+unless the application is started with `ACRN_CONFIGURATOR_E2E=1`.
+
+### 6.1 Command Error Contract
+
+Every fallible command returns `CommandResult<T> = Result<T, CommandError>`
+(`src-tauri/src/error.rs`). `CommandError` serializes as
+`{"code": "<snake_case>", "message": "<text>"}`. The `message` is the exact
+text the command reported before the structured migration, and `Display`
+prints only that message, so logs and UI text are unchanged. The codes are a
+stable contract; add a variant instead of renaming one.
+
+| Code | Raised when |
+|------|-------------|
+| `outside_workspace` | A read, write, listing or `open_workspace` path is outside every approved working folder, granted file, or recent folder |
+| `invalid_artifact_name` | A write or removal names a file other than `scenario.xml`, `config_summary.rst`, `launch*.sh` or `*.board.xml` |
+| `invalid_path` | A working-folder path is empty, relative, a filesystem root or unresolvable; a destination has no file name; `add_history` gets a path that is neither a file nor a directory |
+| `not_a_directory` / `not_a_file` | The path exists but has the wrong type |
+| `not_approved` | The user declined the native working-folder confirmation |
+| `not_found` / `permission_denied` / `io` | An operating-system I/O error, classified by `io::ErrorKind`; the message is the OS error text |
+| `config_corrupt` / `config_unavailable` | `config.json` is not valid JSON, or no config/home directory exists (logged at startup only) |
+| `config_write_disabled` | History writes are refused to preserve an unreadable `config.json` |
+| `lock_poisoned` | A shared `AppState` lock was poisoned by a panicking command |
+| `e2e_disabled` | An `e2e_*` command was called without `ACRN_CONFIGURATOR_E2E=1` |
+
+`src/platform/tauri.ts` routes every `invoke` through one wrapper that rejects
+with a `PlatformError` (`src/platform/types.ts`) carrying `code` and `message`.
+Tauri's own plain-string rejections, such as an unregistered command or a
+capability denial, become `PlatformError` with code `unknown`.
+`PlatformError` intentionally does not extend `Error`: its `toString()` returns
+the bare message, so `${error}` alerts and save-step details display the same
+text as before. Callers may branch on `error.code`; no UI code does so yet.
+The web mock (`src/platform/webMock.ts`) still rejects with ordinary `Error`
+objects.
 
 ## 7. Extension Guides
 
