@@ -439,12 +439,16 @@ yarn test:coverage
 ```
 
 `test:e2e:coverage` builds an instrumented native binary with
-`tauri build --no-bundle`, builds the instrumented browser bundle with
-`build:web:coverage` (Vite alone, so the browser suite never launches Tauri),
-runs both E2E suites sequentially with `E2E_COVERAGE=true`, and then runs the
-standalone E2E gate. The native build uses the same generated schema and
-third-party inputs as a normal Tauri build; run `make configurator` once after
-changing those inputs. The individual commands are also available:
+`tauri build --no-bundle`. Its `beforeBuildCommand` (`yarn build:web`)
+inherits `VITE_COVERAGE=true`, so the same step leaves the instrumented
+browser bundle in `dist/`, which the browser suite serves without launching
+Tauri; a separate `build:web:coverage` step would only rebuild the identical
+bundle. The command then runs both E2E suites with `E2E_COVERAGE=true` and
+runs the standalone E2E gate. `build:web:coverage` remains available to
+rebuild only the instrumented browser bundle. The native build uses the same
+generated schema and third-party inputs as a normal Tauri build; run
+`make configurator` once after changing those inputs. The individual commands
+are also available:
 
 ```bash
 yarn test:unit:coverage
