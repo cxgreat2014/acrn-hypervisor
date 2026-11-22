@@ -299,11 +299,15 @@ on Windows. The browser suite drives the production web build in a real WebKit
 browser without launching Tauri. Neither suite replaces application methods or
 infers coverage from jsdom tests.
 
-The native suites need the test-only IPC hooks, so build the application with:
+The Linux native suite uses the test-only IPC hooks, so build the application
+with:
 
 ```bash
 yarn build:e2e
 ```
+
+The Windows suite does not call those hooks; CI runs it against the normal
+release binary produced by `yarn build`.
 
 Then run the suites sequentially from `misc/config_tools/configurator`:
 
@@ -319,7 +323,8 @@ The Windows file skips itself on non-Windows hosts.
 
 - Linux with a graphical session, such as a desktop, WSLg, or an X virtual
   framebuffer, or Windows 10/11 with the WebView2 runtime;
-- a current non-instrumented release binary built with `yarn build:e2e`;
+- a current non-instrumented release binary built with `yarn build:e2e`
+  (Linux native suite) or `yarn build` (Windows suite);
 - a current browser build in `dist/` (`yarn build:web`);
 - `tauri-driver` installed with Cargo;
 - WebKitWebDriver, provided on Debian/Ubuntu by `webkit2gtk-driver`, or
@@ -332,7 +337,11 @@ sudo apt install -y webkit2gtk-driver
 cargo install tauri-driver --locked
 ```
 
-The native suite uses temporary home, configuration, and working directories.
+The native suite uses temporary working directories. The Linux suite also
+isolates the home and configuration directories through `XDG_CONFIG_HOME`. On
+Windows the application resolves its history through the roaming known folder,
+which ignores `APPDATA`/`USERPROFILE` overrides, so the Windows suite stages its
+history in the real roaming profile and restores the previous file afterwards.
 File and folder chooser interactions are automated at the native IPC boundary;
 Board and Scenario discovery, validation, and writes still use the real backend.
 No manual interaction with an operating-system file dialog is required.
@@ -341,11 +350,9 @@ Coverage includes common configuration and VM workflows, device and CAT
 editing, error reporting, invalid-Scenario saves, reloads, and every bundled
 Board/Scenario XML round trip under `misc/config_tools/data`.
 
-Screenshots, driver logs, and failure diagnostics are written to:
-
-```text
-test-results/e2e/
-```
+Screenshots, driver logs, and failure diagnostics are written to
+`test-results/e2e/` (the Windows suite writes under
+`test-results/e2e/windows/`).
 
 The following environment variables override executable discovery:
 
@@ -354,7 +361,7 @@ The following environment variables override executable discovery:
 | `TAURI_E2E_BINARY` | Configurator application under test | `src-tauri/target/release/acrn-configurator[.exe]` |
 | `TAURI_DRIVER` | Tauri WebDriver adapter | `tauri-driver` |
 | `WEBKIT_WEBDRIVER` | Linux native WebKit driver | `WebKitWebDriver` |
-| `MSEDGEDRIVER` | Windows WebView2 driver | `msedgedriver.exe` |
+| `MSEDGEDRIVER` | Windows WebView2 driver; set an absolute path because `tauri-driver` does not search `PATH` for an explicit `--native-driver` value | unset, so `tauri-driver` searches `PATH` for `msedgedriver.exe` |
 
 ### Measure unit and E2E coverage
 

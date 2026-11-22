@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
+import {createWriteStream} from 'node:fs'
 import fs from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
@@ -14,8 +15,55 @@ const application =
   process.env.TAURI_E2E_BINARY ||
   path.join(packageRoot, 'src-tauri', 'target', 'release', 'acrn-configurator.exe')
 const tauriDriver = process.env.TAURI_DRIVER || 'tauri-driver'
-const msEdgeDriver = process.env.MSEDGEDRIVER || 'msedgedriver.exe'
+// tauri-driver treats an explicit --native-driver value as a path relative to
+// the working directory instead of searching PATH. Only pass the flag when an
+// absolute path is configured; otherwise let tauri-driver find its platform
+// default native driver on PATH.
+const msEdgeDriver = process.env.MSEDGEDRIVER
 const artifacts = path.join(packageRoot, 'test-results', 'e2e', 'windows')
+
+function delay(milliseconds) {
+  return new Promise(resolve => setTimeout(resolve, milliseconds))
+}
+
+async function pathExists(target) {
+  try {
+    await fs.access(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function waitForExit(child, timeout) {
+  return new Promise(resolve => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(resolve, timeout)
+    const finish = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    child.once('exit', finish)
+    child.once('error', finish)
+  })
+}
+
+async function writeFileWithRetry(target, contents) {
+  let lastError
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      await fs.writeFile(target, contents)
+      return
+    } catch (error) {
+      lastError = error
+      await delay(200)
+    }
+  }
+  throw lastError
+}
 
 async function freePort() {
   const server = net.createServer()
@@ -57,6 +105,22 @@ async function currentScenarioData(driver) {
   `)
 }
 
+async function currentScenarioState(driver) {
+  return driver.executeScript(`
+    const pinia = document.querySelector('#app')?.__vue_app__?.config?.globalProperties?.$pinia;
+    const scenario = pinia?.state?.value?.scenario;
+    if (!scenario) return null;
+    const board = scenario.board;
+    return {
+      boardLoaded: Boolean(board && board.name && board.content),
+      boardName: board?.name ?? null,
+      schemasLoaded: Boolean(scenario.schemas),
+      scenarioLoaded: Boolean(scenario.doc && scenario.doc.hv),
+      vmCount: Array.isArray(scenario.doc?.vm) ? scenario.doc.vm.length : 0
+    };
+  `)
+}
+
 async function invoke(driver, command, args = {}) {
   return driver.executeScript(
     'return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])',
@@ -71,95 +135,289 @@ async function invokeError(driver, command, args = {}) {
   `, [command, args])
 }
 
+async function installDiagnostics(driver) {
+  await driver.executeScript(`
+    window.__e2eDiagnostics = [];
+    const record = entry => {
+      window.__e2eDiagnostics.push({at: new Date().toISOString(), ...entry});
+      if (window.__e2eDiagnostics.length > 100) window.__e2eDiagnostics.shift();
+    };
+    window.addEventListener('error', event => record({
+      type: 'error',
+      message: String(event.message),
+      source: event.filename,
+      line: event.lineno
+    }));
+    window.addEventListener('unhandledrejection', event => record({
+      type: 'unhandledrejection',
+      message: String(event.reason)
+    }));
+    if (!window.__e2eConsoleErrorInstalled) {
+      const original = console.error.bind(console);
+      console.error = (...args) => {
+        record({type: 'console.error', message: args.map(String).join(' ')});
+        original(...args);
+      };
+      window.__e2eConsoleErrorInstalled = true;
+    }
+    return true;
+  `)
+}
+
 describe('Configurator Windows WebView2 workflow', {skip: process.platform !== 'win32'}, () => {
   let driver
   let driverProcess
   let driverLog
+  let driverStartupError
   let temporaryRoot
   let workingFolder
   let outsideFile
+  let historyDirectory
+  let configPath
+  let previousConfig = null
+  let historyDirectoryExisted = false
+  let failed = false
+  let preservingTemporaryRoot = false
+
+  // node:test does not expose a failure flag to after(); track failures here so
+  // a broken run keeps its temporary tree for inspection.
+  function e2eTest(name, fn) {
+    return test(name, async () => {
+      try {
+        await fn()
+      } catch (error) {
+        failed = true
+        throw error
+      }
+    })
+  }
+
+  async function captureDiagnostics(prefix) {
+    if (!driver) {
+      return
+    }
+    try {
+      await driver.screenshot(path.join(artifacts, `${prefix}-screen.png`))
+    } catch (error) {
+      console.error(`Could not capture the ${prefix} screenshot: ${error.message}`)
+    }
+    try {
+      const body = await driver.bodyText()
+      const diagnostics = await driver.executeScript(
+        'return (window.__e2eDiagnostics || []).slice(-50)'
+      )
+      await fs.writeFile(
+        path.join(artifacts, `${prefix}-diagnostics.json`),
+        JSON.stringify({body, diagnostics}, null, 2)
+      )
+    } catch (error) {
+      console.error(`Could not capture the ${prefix} diagnostics: ${error.message}`)
+    }
+  }
+
+  async function stopDriverProcess() {
+    if (!driverProcess) {
+      return
+    }
+    if (process.platform === 'win32' && driverProcess.pid) {
+      // tauri-driver installs no signal handling on Windows, so kill the app
+      // and msedgedriver children together.
+      try {
+        const killer = spawn(
+          'taskkill',
+          ['/PID', String(driverProcess.pid), '/T', '/F'],
+          {stdio: 'ignore'}
+        )
+        await waitForExit(killer, 5000)
+      } catch (error) {
+        console.error(`Could not terminate the tauri-driver process tree: ${error.message}`)
+      }
+    }
+    if (driverProcess.exitCode === null && driverProcess.signalCode === null) {
+      driverProcess.kill()
+      await waitForExit(driverProcess, 10000)
+    }
+    if (driverLog) {
+      await new Promise(resolve => {
+        if (driverLog.closed || driverLog.destroyed) {
+          resolve()
+          return
+        }
+        driverLog.once('close', resolve)
+        driverLog.end()
+      })
+    }
+  }
+
+  async function restoreConfig() {
+    if (!configPath) {
+      return
+    }
+    try {
+      if (previousConfig !== null) {
+        await writeFileWithRetry(configPath, previousConfig)
+      } else {
+        await fs.rm(configPath, {force: true, maxRetries: 10, retryDelay: 200})
+      }
+      if (!historyDirectoryExisted) {
+        await fs.rm(historyDirectory, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 200,
+        })
+      }
+    } catch (error) {
+      console.error(`Could not restore the Configurator history at ${configPath}: ${error.message}`)
+    }
+  }
 
   before(async () => {
-    await fs.access(application)
-    await fs.mkdir(artifacts, {recursive: true})
-    temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'acrn-configurator-win-e2e-'))
-    workingFolder = path.join(temporaryRoot, 'work') + path.sep
-    const home = path.join(temporaryRoot, 'home')
-    const configHome = path.join(temporaryRoot, 'config')
-    const historyDirectory = path.join(configHome, '.acrn-configurator')
-    outsideFile = path.join(temporaryRoot, 'outside-scenario.xml')
-    await fs.mkdir(workingFolder, {recursive: true})
-    await fs.mkdir(home, {recursive: true})
-    await fs.mkdir(historyDirectory, {recursive: true})
+    try {
+      await fs.access(application)
+      await fs.mkdir(artifacts, {recursive: true})
+      temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'acrn-configurator-win-e2e-'))
+      workingFolder = path.join(temporaryRoot, 'work') + path.sep
+      outsideFile = path.join(temporaryRoot, 'outside-scenario.xml')
+      await fs.mkdir(workingFolder, {recursive: true})
 
-    const fixtureDirectory = path.join(repositoryRoot, 'misc', 'config_tools', 'data', 'nuc11tnbi5')
-    const boardPath = path.join(workingFolder, 'nuc11tnbi5.board.xml')
-    const scenarioPath = path.join(workingFolder, 'scenario.xml')
-    await fs.copyFile(path.join(fixtureDirectory, 'nuc11tnbi5.xml'), boardPath)
-    await fs.copyFile(path.join(fixtureDirectory, 'hybrid_launch_2user_vm.xml'), scenarioPath)
-    await fs.writeFile(outsideFile, '<acrn-config/>')
-    await fs.writeFile(path.join(historyDirectory, 'config.json'), JSON.stringify({
-      history: {
-        working_folder: [workingFolder],
-        board_file: [boardPath],
-        scenario_file: [scenarioPath],
-      },
-    }))
+      const fixtureDirectory = path.join(repositoryRoot, 'misc', 'config_tools', 'data', 'nuc11tnbi5')
+      const boardPath = path.join(workingFolder, 'nuc11tnbi5.board.xml')
+      const scenarioPath = path.join(workingFolder, 'scenario.xml')
+      await fs.copyFile(path.join(fixtureDirectory, 'nuc11tnbi5.xml'), boardPath)
+      await fs.copyFile(path.join(fixtureDirectory, 'hybrid_launch_2user_vm.xml'), scenarioPath)
+      await fs.writeFile(outsideFile, '<acrn-config/>')
 
-    const port = await freePort()
-    const nativePort = await freePort()
-    driverLog = await fs.open(path.join(artifacts, 'tauri-driver.log'), 'w')
-    driverProcess = spawn(tauriDriver, [
-      '--port', String(port),
-      '--native-port', String(nativePort),
-      '--native-driver', msEdgeDriver,
-    ], {
-      env: {
-        ...process.env,
-        ACRN_CONFIGURATOR_E2E: '1',
-        USERPROFILE: home,
-        APPDATA: configHome,
-        LOCALAPPDATA: configHome,
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    driverProcess.stdout.on('data', chunk => driverLog.write(chunk))
-    driverProcess.stderr.on('data', chunk => driverLog.write(chunk))
-
-    await waitUntil(async () => {
-      try {
-        const response = await fetch(`http://127.0.0.1:${port}/status`, {
-          signal: AbortSignal.timeout(1000),
-        })
-        return response.ok
-      } catch {
-        return false
+      // dirs::config_dir() resolves FOLDERID_RoamingAppData through
+      // SHGetKnownFolderPath, which ignores APPDATA/LOCALAPPDATA/USERPROFILE
+      // overrides. Stage the history in the real roaming profile (backed up and
+      // restored in after()) so the application can find it.
+      const appData = process.env.APPDATA
+      if (!appData) {
+        throw new Error('APPDATA is not set; cannot locate the Configurator history directory.')
       }
-    }, {timeout: 15000, message: 'tauri-driver to listen'})
+      historyDirectory = path.join(appData, '.acrn-configurator')
+      configPath = path.join(historyDirectory, 'config.json')
+      historyDirectoryExisted = await pathExists(historyDirectory)
+      try {
+        previousConfig = await fs.readFile(configPath, 'utf8')
+      } catch (error) {
+        if (error.code !== 'ENOENT') {
+          throw error
+        }
+        previousConfig = null
+      }
+      await fs.mkdir(historyDirectory, {recursive: true})
+      await writeFileWithRetry(configPath, JSON.stringify({
+        history: {
+          working_folder: [workingFolder],
+          board_file: [boardPath],
+          scenario_file: [scenarioPath],
+        },
+      }))
 
-    driver = await WebDriverClient.create({port, application})
-    await waitForBody(driver, text => text.includes('Open Folder'), {
-      timeout: 120000,
-      message: 'Pyodide to initialize and the Welcome page to render',
-    })
+      const port = await freePort()
+      const nativePort = await freePort()
+      driverLog = createWriteStream(path.join(artifacts, 'tauri-driver.log'))
+      driverLog.on('error', error => {
+        console.error(`Could not write the tauri-driver log: ${error.message}`)
+      })
+      const driverArguments = ['--port', String(port), '--native-port', String(nativePort)]
+      if (msEdgeDriver) {
+        driverArguments.push('--native-driver', msEdgeDriver)
+      }
+      driverProcess = spawn(tauriDriver, driverArguments, {
+        env: {
+          ...process.env,
+          ACRN_CONFIGURATOR_E2E: '1',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let driverReady = false
+      driverProcess.once('error', error => {
+        driverStartupError = error
+      })
+      driverProcess.once('exit', (code, signal) => {
+        if (!driverReady && !driverStartupError) {
+          driverStartupError = new Error(
+            `tauri-driver exited before the WebDriver session was created ` +
+            `(code ${code}, signal ${signal}).`
+          )
+        }
+      })
+      driverProcess.stdout.pipe(driverLog)
+      driverProcess.stderr.pipe(driverLog)
+
+      try {
+        await waitUntil(async () => {
+          if (driverStartupError) {
+            throw driverStartupError
+          }
+          try {
+            const response = await fetch(`http://127.0.0.1:${port}/status`, {
+              signal: AbortSignal.timeout(1000),
+            })
+            return response.ok
+          } catch {
+            return false
+          }
+        }, {timeout: 15000, message: 'tauri-driver to listen'})
+      } catch (error) {
+        if (driverStartupError) {
+          throw new Error(`tauri-driver failed to start: ${driverStartupError.message}`)
+        }
+        throw error
+      }
+
+      driver = await WebDriverClient.create({port, application})
+      driverReady = true
+      await fs.writeFile(
+        path.join(artifacts, 'webdriver-session.json'),
+        JSON.stringify({port, nativePort, sessionID: driver.sessionID}, null, 2)
+      )
+      await waitForBody(driver, text => text.includes('Open Folder'), {
+        timeout: 120000,
+        message: 'Pyodide to initialize and the Welcome page to render',
+      })
+      try {
+        await installDiagnostics(driver)
+      } catch (error) {
+        console.error(`Could not install the page diagnostics hooks: ${error.message}`)
+      }
+    } catch (error) {
+      failed = true
+      throw error
+    }
   })
 
   after(async () => {
+    preservingTemporaryRoot = failed
+    await captureDiagnostics('final')
     if (driver) {
       await driver.close().catch(() => {})
     }
-    if (driverProcess && !driverProcess.killed) {
-      driverProcess.kill()
+    await stopDriverProcess()
+    await restoreConfig()
+    if (!temporaryRoot) {
+      return
     }
-    if (driverLog) {
-      await driverLog.close()
-    }
-    if (temporaryRoot) {
-      await fs.rm(temporaryRoot, {recursive: true, force: true, maxRetries: 10, retryDelay: 200})
+    if (!preservingTemporaryRoot) {
+      try {
+        await fs.rm(temporaryRoot, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 200,
+        })
+      } catch (error) {
+        console.error(`Could not remove the temporary root ${temporaryRoot}: ${error.message}`)
+      }
+    } else {
+      console.error(`Preserved the temporary root for inspection: ${temporaryRoot}`)
     }
   })
 
-  test('renders the release window controls without developer tools', async () => {
+  e2eTest('renders the release window controls without developer tools', async () => {
     const controls = await driver.executeScript(`
       const bar = document.querySelector('.controlButtons');
       return bar ? {
@@ -179,12 +437,11 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       'release packages must not render the developer tools button')
     assert.equal(controls.dragRegion, false,
       'the window controls must not join the native drag region')
-    const devtoolsResult = await invoke(driver, 'open_devtools')
-    assert.ok(devtoolsResult === undefined || devtoolsResult === null,
-      'the release devtools command must be a harmless no-op')
+    assert.equal(controls.noDrag, true,
+      'the window controls must opt out of the drag region with -webkit-app-region: no-drag')
   })
 
-  test('enforces the Content Security Policy', async () => {
+  e2eTest('enforces the Content Security Policy', async () => {
     const violation = await driver.executeScript(`
       return new Promise(resolve => {
         const timer = setTimeout(() => resolve(null), 5000);
@@ -196,10 +453,18 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       });
     `)
     assert.ok(violation, 'an external fetch must raise a Content Security Policy violation')
-    assert.match(violation.directive, /connect-src|default-src/)
+    assert.equal(violation.directive, 'connect-src',
+      'the external fetch must violate connect-src')
+    assert.match(violation.blockedURI, /example\.com/i,
+      'the CSP violation must name the blocked external URL')
   })
 
-  test('loads the Board and Scenario from a Windows working folder', async () => {
+  e2eTest('loads the Board and Scenario from a Windows working folder', async () => {
+    await waitUntil(async () => driver.executeScript(`
+      const button = Array.from(document.querySelectorAll('button'))
+        .find(candidate => candidate.textContent.trim().toLowerCase() === 'open folder');
+      return Boolean(button && !button.disabled);
+    `), {timeout: 60000, message: 'the Open Folder button to become enabled'})
     await clickByText(driver, 'button', 'Open Folder')
     await waitForBody(driver, text =>
       text.includes('Current scenario: scenario.xml') &&
@@ -207,15 +472,27 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       timeout: 120000,
       message: 'the Windows working folder to load',
     })
-    await waitUntil(async () => await currentScenarioData(driver) !== null, {
-      timeout: 60000,
-      message: 'the Scenario document to load',
-    })
+    await waitUntil(async () => {
+      const state = await currentScenarioState(driver)
+      return Boolean(state && state.scenarioLoaded && state.boardLoaded && state.schemasLoaded)
+    }, {timeout: 60000, message: 'the Board, Scenario, and form schemas to load'})
+    const state = await currentScenarioState(driver)
+    assert.ok(state.scenarioLoaded, 'the Scenario document must load')
+    assert.ok(state.boardLoaded, 'the Board must load alongside the Scenario')
+    assert.ok(state.schemasLoaded, 'the Scenario form schemas must load')
+    assert.ok(state.vmCount > 0, 'the staged Scenario must contain at least one VM')
+    assert.ok((await bodyText(driver)).includes('Current file:'),
+      'the Board form header must display the imported Board file')
     const scenario = await currentScenarioData(driver)
     assert.ok(Array.isArray(scenario.vm) && scenario.vm.length > 0)
   })
 
-  test('confines file IPC to the approved working folder', async () => {
+  e2eTest('confines file IPC to the approved working folder', async () => {
+    // Grant the workspace explicitly: this test must not depend on the
+    // navigation side effect of the preceding test for filtered or reordered
+    // runs. The seeded history makes this call succeed.
+    await invoke(driver, 'open_workspace', {path: workingFolder})
+
     const outsideRead = await invokeError(driver, 'acrn_read', {filePath: outsideFile})
     assert.match(outsideRead, /outside the approved scopes|Refusing to read/i,
       'reading an external file must be rejected')
@@ -234,19 +511,30 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
     const scenarioPath = path.join(workingFolder, 'scenario.xml')
     const original = await invoke(driver, 'acrn_read', {filePath: scenarioPath})
     assert.ok(original.includes('<acrn-config'))
-    await invoke(driver, 'acrn_write', {filePath: scenarioPath, contents: original})
+    const marker = `<!-- windows-e2e-write-${Date.now()} -->`
     await invoke(driver, 'acrn_write', {
-      filePath: path.join(workingFolder, 'launch_probe.sh'),
-      contents: '#!/bin/bash\n',
+      filePath: scenarioPath,
+      contents: `${original}\n${marker}\n`,
     })
+    const rewritten = await invoke(driver, 'acrn_read', {filePath: scenarioPath})
+    assert.ok(rewritten.includes(marker),
+      'writing the Scenario must persist the new contents')
+    await invoke(driver, 'acrn_write', {filePath: scenarioPath, contents: original})
+
+    const probePath = path.join(workingFolder, 'launch_probe.sh')
+    const probe = '#!/bin/bash\necho windows-e2e-probe\n'
+    await invoke(driver, 'acrn_write', {filePath: probePath, contents: probe})
+    assert.equal(await invoke(driver, 'acrn_read', {filePath: probePath}), probe,
+      'the written launch artifact must round-trip through the workspace')
     assert.ok((await invoke(driver, 'acrn_read_dir', {path: workingFolder}))
       .some(entry => entry.path.endsWith('launch_probe.sh')))
-    await invoke(driver, 'acrn_remove_file', {
-      filePath: path.join(workingFolder, 'launch_probe.sh'),
-    })
+    await invoke(driver, 'acrn_remove_file', {path: probePath})
+    assert.ok(!(await invoke(driver, 'acrn_read_dir', {path: workingFolder}))
+      .some(entry => entry.path.endsWith('launch_probe.sh')),
+      'the launch artifact must be removed from the working folder')
   })
 
-  test('rejects writes to files that are not Configurator artifacts', async () => {
+  e2eTest('rejects writes to files that are not Configurator artifacts', async () => {
     const error = await invokeError(driver, 'acrn_write', {
       filePath: path.join(workingFolder, 'unexpected.txt'),
       contents: 'nope',

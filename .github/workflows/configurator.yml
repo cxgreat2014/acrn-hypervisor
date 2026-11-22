@@ -28,7 +28,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +95,23 @@ jobs:
       - name: Install Windows build dependencies
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: choco install xsltproc --yes --no-progress
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          choco install xsltproc --yes --no-progress
+          # The xsltproc package shims only xsltproc.bat; xmllint.exe lives in
+          # its dist\bin directory, which is not on PATH.
+          $chocolatey = if ($env:ChocolateyInstall) {
+            $env:ChocolateyInstall
+          } else {
+            'C:\ProgramData\chocolatey'
+          }
+          $xmllint = Get-ChildItem -Path (Join-Path $chocolatey 'lib\xsltproc') `
+            -Filter 'xmllint.exe' -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $xmllint) { throw 'xmllint.exe was not installed by the xsltproc package.' }
+          $xmllint.Directory.FullName |
+            Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install Python and JavaScript dependencies
         shell: bash
@@ -108,6 +124,10 @@ jobs:
         shell: bash
         working-directory: misc/config_tools
         run: |
+          if ! command -v xmllint >/dev/null 2>&1; then
+            echo "xmllint is not available" >&2
+            exit 1
+          fi
           python scenario_config/schema_slicer.py
           python scenario_config/jsonschema/converter.py
           xmllint --xinclude schema/datachecks.xsd > schema/allchecks.xsd
@@ -168,6 +188,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
+          if (-not (Get-Command xmllint -ErrorAction SilentlyContinue)) {
+            throw 'xmllint is not available.'
+          }
           python scenario_config/schema_slicer.py
           python scenario_config/jsonschema/converter.py
           xmllint --xinclude schema/datachecks.xsd | Out-File -Encoding ascii schema/allchecks.xsd
@@ -184,85 +207,160 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           cargo install tauri-driver --locked
           "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
           $webviewRoot = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
-          $version = Get-ChildItem -Path $webviewRoot -Directory |
+          if (-not (Test-Path $webviewRoot)) {
+            throw 'WebView2 runtime is not installed under Program Files (x86).'
+          }
+          $versions = Get-ChildItem -Path $webviewRoot -Directory |
             Where-Object { $_.Name -match '^\d+\.' } |
             Sort-Object { [version]$_.Name } -Descending |
-            Select-Object -First 1 -ExpandProperty Name
-          if (-not $version) { throw 'WebView2 runtime version was not found.' }
+            Select-Object -ExpandProperty Name
+          if (-not $versions) { throw 'WebView2 runtime version was not found.' }
 
           $driverDir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
           New-Item -ItemType Directory -Path $driverDir -Force | Out-Null
           $downloaded = $false
-          foreach ($base in @(
-              'https://msedgedriver.microsoft.com',
-              'https://msedgedriver.azureedge.net')) {
+          foreach ($version in $versions) {
             try {
-              Invoke-WebRequest -Uri "$base/$version/edgedriver_win64.zip" `
-                -OutFile (Join-Path $driverDir 'driver.zip') -UseBasicParsing
+              Invoke-WebRequest `
+                -Uri "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" `
+                -OutFile (Join-Path $driverDir 'driver.zip') -UseBasicParsing -TimeoutSec 30
               $downloaded = $true
               break
             } catch {
-              Write-Warning "msedgedriver download failed from $base for $version"
+              Write-Warning "msedgedriver download failed for WebView2 $version"
             }
           }
-          if (-not $downloaded) { throw "Could not download msedgedriver $version." }
+          if (-not $downloaded) {
+            throw 'Could not download a matching msedgedriver for any installed WebView2 runtime.'
+          }
           Expand-Archive -Path (Join-Path $driverDir 'driver.zip') `
             -DestinationPath $driverDir -Force
-          "MSEDGEDRIVER=$(Join-Path $driverDir 'msedgedriver.exe')" |
+          $driverExe = Join-Path $driverDir 'msedgedriver.exe'
+          if (-not (Test-Path $driverExe)) {
+            throw 'msedgedriver.exe was not extracted from the downloaded archive.'
+          }
+          "MSEDGEDRIVER=$driverExe" |
             Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Run Windows WebView2 end-to-end tests
         if: matrix.platform == 'windows'
         shell: bash
+        timeout-minutes: 20
         env:
           TAURI_DRIVER: tauri-driver
           TAURI_E2E_BINARY: ${{ github.workspace }}/misc/config_tools/configurator/src-tauri/target/release/acrn-configurator.exe
         run: |
-          node --test --test-concurrency=1 --test-timeout=1800000 tests/e2e/windows.e2e.js
+          node scripts/e2e-run.cjs --test --test-concurrency=1 --test-timeout=600000 tests/e2e/windows.e2e.js
 
       - name: Smoke-test the MSI installer
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $msi = Get-ChildItem -Path 'src-tauri/target/release/bundle/msi/*.msi' |
             Select-Object -First 1
+          if (-not $msi) { throw 'No MSI installer was produced.' }
+
+          $installLog = Join-Path $env:RUNNER_TEMP 'msi-install.log'
           $install = Start-Process msiexec.exe -ArgumentList @(
-            '/i', "`"$($msi.FullName)`"", '/qn', '/norestart') -Wait -PassThru
+            '/i', "`"$($msi.FullName)`"", '/qn', '/norestart',
+            '/l*v', "`"$installLog`"") -Wait -PassThru
           if ($install.ExitCode -notin @(0, 3010)) {
-            throw "MSI install failed with exit code $($install.ExitCode)."
+            throw "MSI install failed with exit code $($install.ExitCode). See $installLog."
           }
 
-          $roots = @(
-            $env:ProgramFiles,
-            ${env:ProgramFiles(x86)},
-            (Join-Path $env:LOCALAPPDATA 'Programs'))
-          $exe = $null
-          foreach ($root in $roots) {
-            $candidate = Get-ChildItem -Path $root -Filter 'acrn-configurator.exe' `
-              -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($candidate) {
-              $exe = $candidate
-              break
+          $candidates = @(
+            (Join-Path $env:ProgramFiles 'acrn-configurator\acrn-configurator.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'acrn-configurator\acrn-configurator.exe'),
+            (Join-Path $env:LOCALAPPDATA 'acrn-configurator\acrn-configurator.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\acrn-configurator\acrn-configurator.exe'))
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) {
+            foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+              if (-not $root) { continue }
+              $found = Get-ChildItem -Path $root -Filter 'acrn-configurator.exe' `
+                -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($found) {
+                $exe = $found.FullName
+                break
+              }
             }
           }
           if (-not $exe) { throw 'The installed acrn-configurator.exe was not found.' }
 
-          $process = Start-Process -FilePath $exe.FullName -PassThru
+          $process = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 15
           if ($process.HasExited) {
             throw 'The installed Configurator exited during the smoke test.'
           }
           Stop-Process -Id $process.Id -Force
+          $process.WaitForExit(5000) | Out-Null
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
 
+          $uninstallLog = Join-Path $env:RUNNER_TEMP 'msi-uninstall.log'
           $uninstall = Start-Process msiexec.exe -ArgumentList @(
-            '/x', "`"$($msi.FullName)`"", '/qn', '/norestart') -Wait -PassThru
+            '/x', "`"$($msi.FullName)`"", '/qn', '/norestart',
+            '/l*v', "`"$uninstallLog`"") -Wait -PassThru
           if ($uninstall.ExitCode -notin @(0, 3010)) {
-            throw "MSI uninstall failed with exit code $($uninstall.ExitCode)."
+            throw "MSI uninstall failed with exit code $($uninstall.ExitCode). See $uninstallLog."
+          }
+
+      - name: Smoke-test the NSIS installer
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $nsis = Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis/*.exe' |
+            Select-Object -First 1
+          if (-not $nsis) { throw 'No NSIS installer was produced.' }
+
+          $install = Start-Process -FilePath $nsis.FullName -ArgumentList '/S' `
+            -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            throw "NSIS install failed with exit code $($install.ExitCode)."
+          }
+
+          # Tauri's default NSIS installMode is currentUser.
+          $directory = Join-Path $env:LOCALAPPDATA 'acrn-configurator'
+          $exe = Join-Path $directory 'acrn-configurator.exe'
+          if (-not (Test-Path $exe)) {
+            throw "The NSIS-installed acrn-configurator.exe was not found at $exe."
+          }
+
+          $process = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($process.HasExited) {
+            throw 'The NSIS-installed Configurator exited during the smoke test.'
+          }
+          Stop-Process -Id $process.Id -Force
+          $process.WaitForExit(5000) | Out-Null
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+
+          $uninstaller = Join-Path $directory 'uninstall.exe'
+          if (-not (Test-Path $uninstaller)) {
+            throw "The NSIS uninstaller was not found at $uninstaller."
+          }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' `
+            -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) {
+            throw "NSIS uninstall failed with exit code $($uninstall.ExitCode)."
+          }
+          for ($attempt = 0; $attempt -lt 30 -and (Test-Path $exe); $attempt++) {
+            Start-Sleep -Seconds 1
+          }
+          if (Test-Path $exe) {
+            throw 'NSIS uninstall did not remove the application.'
           }
 
       - name: Upload Linux packages
@@ -299,3 +397,15 @@ jobs:
           path: |
             misc/config_tools/configurator/src-tauri/target/release/bundle/msi/*.msi
             misc/config_tools/configurator/src-tauri/target/release/bundle/nsis/*.exe
+
+      - name: Upload Windows E2E diagnostics
+        if: always() && matrix.platform == 'windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: configurator-windows-e2e
+          if-no-files-found: ignore
+          retention-days: 30
+          path: |
+            misc/config_tools/configurator/test-results/e2e/windows/**
+            ${{ runner.temp }}/msi-install.log
+            ${{ runner.temp }}/msi-uninstall.log

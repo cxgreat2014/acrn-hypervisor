@@ -45,9 +45,30 @@ class WorkflowPinTests(unittest.TestCase):
     def test_windows_workflow_runs_webdriver_and_installer_smoke(self):
         workflow = WORKFLOW.read_text(encoding='utf-8')
         for token in ['tests/e2e/windows.e2e.js', 'msedgedriver',
-                      'msiexec.exe', 'cargo install tauri-driver']:
+                      'msiexec.exe', 'cargo install tauri-driver',
+                      'Smoke-test the MSI installer',
+                      'Smoke-test the NSIS installer']:
             self.assertIn(token, workflow,
                           f'the Windows workflow must exercise: {token}')
+
+    def test_windows_workflow_uses_the_retrying_e2e_runner(self):
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        self.assertIn('scripts/e2e-run.cjs', workflow,
+                      'the Windows suite must keep the WebDriver session retry')
+
+    def test_windows_workflow_preserves_e2e_diagnostics(self):
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        self.assertIn('Upload Windows E2E diagnostics', workflow)
+        self.assertIn('test-results/e2e/windows', workflow)
+        self.assertIn("if: always() && matrix.platform == 'windows'", workflow,
+                      'the diagnostics artifact must be uploaded unconditionally')
+
+    def test_windows_workflow_makes_xmllint_available(self):
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        self.assertIn('xmllint.exe', workflow,
+                      'the workflow must locate the real xmllint binary')
+        self.assertIn("Get-Command xmllint", workflow,
+                      'the Windows build must fail early when xmllint is missing')
 
     def test_e2e_builds_enable_the_test_feature(self):
         package = json.loads(
