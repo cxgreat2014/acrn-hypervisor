@@ -5,6 +5,45 @@ export interface DirEntry {
   children?: DirEntry[] | null
 }
 
+/**
+ * Stable codes of the Rust `CommandError` (`src-tauri/src/error.rs`).
+ * `unknown` marks rejections that Tauri itself reports as plain strings, such
+ * as an unregistered command or a capability denial.
+ */
+export type PlatformErrorCode =
+  | 'outside_workspace'
+  | 'invalid_artifact_name'
+  | 'invalid_path'
+  | 'not_a_directory'
+  | 'not_a_file'
+  | 'not_approved'
+  | 'not_found'
+  | 'permission_denied'
+  | 'io'
+  | 'config_corrupt'
+  | 'config_unavailable'
+  | 'config_write_disabled'
+  | 'lock_poisoned'
+  | 'e2e_disabled'
+  | 'unknown'
+
+/**
+ * A failed platform command. It deliberately does not extend `Error`: the UI
+ * interpolates rejections with `${error}` and only appends save-step details
+ * for `Error` instances, so `toString()` returns the bare message and the text
+ * shown to users stays exactly what the backend reported.
+ */
+export class PlatformError {
+  constructor(
+    readonly code: PlatformErrorCode,
+    readonly message: string
+  ) {}
+
+  toString(): string {
+    return this.message
+  }
+}
+
 export type HistoryType = 'WorkingFolder' | 'Board' | 'Scenario'
 export type HistoryTypes = HistoryType
 

@@ -1,8 +1,9 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import * as dialog from '@tauri-apps/plugin-dialog'
 import type { ConfirmDialogOptions, OpenDialogOptions } from '@tauri-apps/plugin-dialog'
 import { joinPath } from './path'
+import { PlatformError } from './types'
 import type {
   DialogPort,
   DialogResult,
@@ -10,9 +11,27 @@ import type {
   FsPort,
   HistoryPort,
   HistoryType,
+  PlatformErrorCode,
   PlatformPorts,
   WindowPort,
 } from './types'
+
+/**
+ * Invoke a Rust command and normalize its rejection into a PlatformError.
+ * Commands reject with a serialized `CommandError` (`{code, message}`); Tauri
+ * itself rejects with a plain string, for example for an unknown command.
+ */
+async function invoke<T>(...request: Parameters<typeof tauriInvoke>): Promise<T> {
+  try {
+    return await tauriInvoke<T>(...request)
+  } catch (error) {
+    if (typeof error === 'string') {
+      throw new PlatformError('unknown', error)
+    }
+    const { code, message } = error as { code: PlatformErrorCode; message: string }
+    throw new PlatformError(code, message)
+  }
+}
 
 export class TauriFs implements FsPort {
   readText(path: string): Promise<string> {

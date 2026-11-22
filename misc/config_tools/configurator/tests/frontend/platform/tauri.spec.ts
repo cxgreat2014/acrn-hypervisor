@@ -2,6 +2,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {invoke} from '@tauri-apps/api/core';
 import * as dialog from '@tauri-apps/plugin-dialog';
 import {createTauriPlatform} from '../../../src/platform/tauri';
+import {PlatformError} from '../../../src/platform/types';
 
 const appWindow = vi.hoisted(() => ({
     minimize: vi.fn(),
@@ -90,6 +91,34 @@ describe('Tauri platform ports', () => {
             title: 'Open Board XML', extensions: ['xml'],
         });
         expect(dialog.confirm).toHaveBeenCalledWith('Continue?', {title: 'Configurator'});
+    });
+
+    it('normalizes structured command errors without changing their text', async () => {
+        (invoke as any).mockRejectedValueOnce({
+            code: 'outside_workspace',
+            message: 'Refusing to read a file outside the approved scopes.',
+        });
+
+        const error = await createTauriPlatform().fs.readText('/outside.xml').catch((e) => e);
+
+        expect(error).toBeInstanceOf(PlatformError);
+        expect(error).not.toBeInstanceOf(Error);
+        expect(error.code).toBe('outside_workspace');
+        expect(error.message).toBe('Refusing to read a file outside the approved scopes.');
+        expect(`${error}`).toBe('Refusing to read a file outside the approved scopes.');
+        expect(String(error)).toBe(error.message);
+    });
+
+    it('normalizes plain-string Tauri rejections as unknown errors', async () => {
+        (invoke as any).mockRejectedValueOnce('Command acrn_missing not found');
+
+        const error = await createTauriPlatform().history.add('Board', '/work/board.xml')
+            .catch((e) => e);
+
+        expect(error).toBeInstanceOf(PlatformError);
+        expect(error.code).toBe('unknown');
+        expect(error.message).toBe('Command acrn_missing not found');
+        expect(`${error}`).toBe('Command acrn_missing not found');
     });
 
     it('returns an empty history for a non-string backend response', async () => {
