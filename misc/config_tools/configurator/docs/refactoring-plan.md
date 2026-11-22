@@ -22,7 +22,7 @@ explain the refactor; they are not current usage instructions.
 | P0 safety net | Implemented | Behavior snapshots and save-pipeline tests exist; complete byte-level golden comparisons for every downstream artifact and Scenario type do not |
 | P1 platform and engine ports | Implemented | Stores and features use injected ports directly; all nine engine DTO operations are synchronous and still block the page thread |
 | P2 domain logic extraction | Implemented | CAT still normalizes and writes back `CACHE_REGION` once before saving |
-| P3 Pinia and state management | Implemented | Single app root, feature directories, explicit service injection, lint, formatting, and `vue-tsc` are in place; `strict` remains `false`, and session/generated-type goals were not added |
+| P3 Pinia and state management | Implemented | Single app root, feature directories, explicit service injection, lint, formatting, and `vue-tsc` are in place; `strict` is `true` for TypeScript sources (`checkJs` stays `false`), and session/generated-type goals were deliberately not added (section 6) |
 | P4 Rust modularization | Core implemented | Managed `AppState`, modules, and locks are in place; errors remain `String`, without thiserror or `{code, message}` |
 | P5 performance and experience | Not implemented | No Worker/CSP spike, cancellation, queue/cache, naive-ui consolidation, or undo/redo |
 | Architecture and protocol docs | Implemented | Current docs describe the single app root, direct services, synchronous DTOs, actual commands, and remaining integration limitations |
@@ -271,8 +271,8 @@ normalize(assignVmIds) → populateDefaults → writeScenario → validate
 
 | Item | Implemented state |
 | --- | --- |
-| TypeScript | New engine/domain/store/platform modules use `.ts`; `yarn typecheck` runs `vue-tsc --noEmit`; `strict` remains `false` and `checkJs` remains `false` |
-| Type generation | `types/generated/scenario.d.ts` was not introduced; engine DTOs are explicit adaptation types |
+| TypeScript | New engine/domain/store/platform modules use `.ts`; `yarn typecheck` runs `vue-tsc --noEmit` with `strict: true`. `checkJs` remains `false`: the `.js` files and the JavaScript Options API components would need JSDoc annotations or a TypeScript rewrite first (about 345 additional strict errors when it is enabled) |
+| Type generation | `types/generated/scenario.d.ts` was not introduced and is not planned: forms render dynamically from the JSON Schema, and engine DTOs are already explicit adaptation types. No session store is planned either; no user workflow needs one |
 | Lint/format | ESLint flat config, `eslint-plugin-vue`, Prettier, and dependency-direction rules are configured; use `yarn lint`, `yarn typecheck`, and `yarn format:check` without repository-wide formatting |
 | UI library | Vue 3, BootstrapVue3, and naive-ui remain; no forced widget rewrite |
 | Path aliases | Only `@/*` maps to `src/*`; the proposed per-layer aliases were not added |
@@ -315,7 +315,7 @@ delivery” records the resulting state; it does not revive superseded APIs.
 - Remove the four getters such as `window.getSchemaData` and `window.configurator`.
 - Use TS for new code and remove `jsx: react`.
 - Acceptance: all tests pass; `grep -rn "window\.\(configurator\|getSchemaData\|getCurrentScenarioData\|getBoardData\|getCurrentFormSchemaData\)" src/` returns no matches.
-- Actual delivery: three stores, revision-based stale-response protection, and feature integration are complete. The five legacy globals above, `window.pyodide`, the schema-getter fallback, `window.systemInfo`, `window.isDev`, and `jsx: react` have been removed. `main.js` explicitly constructs services and imports `generated/scenario.json`, `stores/services.ts` injects them, features now live under `features/`, and lint/format/typecheck commands are configured. No session store or generated types were added; `strict` remains `false` and only the `@/*` alias exists.
+- Actual delivery: three stores, revision-based stale-response protection, and feature integration are complete. The five legacy globals above, `window.pyodide`, the schema-getter fallback, `window.systemInfo`, `window.isDev`, and `jsx: react` have been removed. `main.js` explicitly constructs services and imports `generated/scenario.json`, `stores/services.ts` injects them, features now live under `features/`, and lint/format/typecheck commands are configured. No session store or generated types were added; `strict` was enabled later (section 6) and only the `@/*` alias exists.
 
 ### P4 Rust Modularization (core implemented, structured errors incomplete)
 
@@ -350,9 +350,10 @@ delivery” records the resulting state; it does not revive superseded APIs.
 3. Verify Windows installer/runtime behavior separately from the Linux-only
    native WebDriver suite. No new Windows or fresh-download verification was
    performed for the documentation synchronization.
-4. Decide whether stricter TypeScript, generated schema types, or a session store
-   would provide enough value to implement; none is required by the current
-   architecture.
+4. Decided: TypeScript `strict` is enabled for TypeScript sources. Generated
+   schema types and a session store are not implemented (section 6 gives the
+   reasons). Enabling `checkJs` remains open until the JavaScript components are
+   annotated or converted.
 5. Design a Rust structured-error migration that preserves frontend error
    semantics; `Result<T, String>` remains the actual contract.
 6. P5 must begin with a Worker/WASM/CSP spike under the Tauri 2 custom protocol;

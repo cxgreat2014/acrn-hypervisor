@@ -252,7 +252,9 @@ yarn format:check
 ```
 
 `lint` checks source and frontend configuration files, including dependency
-boundaries. `typecheck` runs `vue-tsc --noEmit`. `format:check` checks the
+boundaries. `typecheck` runs `vue-tsc --noEmit` with `strict` enabled for
+TypeScript sources; `.js` files and `<script>` blocks without `lang="ts"` are not
+type-checked (`checkJs` is `false`). `format:check` checks the
 configured source and project files without rewriting them. The package provides
 `lint:fix` and `format` for deliberately scoped fixes; do not run repository-wide
 formatting.

@@ -3,7 +3,13 @@ import { convertScenarioToXML, newVM } from '../domain/scenario'
 import { runSavePipeline } from '../domain/artifacts/pipeline'
 import type { SaveReport } from '../domain/artifacts/pipeline'
 import { correctSwitches, deriveCatView } from '../domain/cat/derive'
-import type { CatRegionView, CatView, Policy } from '../domain/cat/model'
+import type {
+  CatRegionView,
+  CatSchema,
+  CatView,
+  Policy,
+  ScenarioDocument,
+} from '../domain/cat/model'
 import { buildCacheRegion, setClosMask as updateClosMask } from '../domain/cat/toScenario'
 import { renameVm as renameVmReferences } from '../domain/references/rename'
 import { assignVmUids, removeVmReferencesByUid, syncVmReferences } from '../domain/references/uid'
@@ -130,7 +136,9 @@ export const useScenarioStore = defineStore('scenario', {
       if (!this.doc?.hv) {
         return
       }
-      const { corrections } = correctSwitches(this.doc)
+      // The document is schema-driven JSON (ScenarioDoc). The CAT domain
+      // declares the subset it reads and tolerates a missing `vm` list.
+      const { corrections } = correctSwitches(this.doc as ScenarioDocument)
       if (!this.doc.hv.FEATURES) {
         this.doc.hv.FEATURES = {}
       }
@@ -146,10 +154,12 @@ export const useScenarioStore = defineStore('scenario', {
       if (this.board.CAT_INFO.length !== 0) {
         this.correctCatSwitches()
       }
+      // As in correctCatSwitches: the CAT domain types the subset of the
+      // schema-driven document and of the Board form schemas it reads.
       return deriveCatView({
-        doc: this.doc,
+        doc: this.doc as ScenarioDocument,
         board: this.board,
-        schema: this.schemas,
+        schema: this.schemas as CatSchema,
       })
     },
     setClosMask(region: CatRegionView, policy: Policy, closMask: string): void {
@@ -278,7 +288,10 @@ export const useScenarioStore = defineStore('scenario', {
      * false when the Board or document changed while the engine worked; the
      * outdated device list is then discarded.
      */
-    async updateLoadSchema(vmId: VmId = this.activeVmId): Promise<boolean> {
+    async updateLoadSchema(requestedVmId?: VmId): Promise<boolean> {
+      // Pinia types `this` through `ThisType`, which TypeScript does not
+      // apply to parameter initializers, so the default is resolved here.
+      const vmId = requestedVmId ?? this.activeVmId
       if (vmId === -1 || !this.doc || !this.board || !this.schemas) {
         return true
       }
@@ -435,7 +448,9 @@ export const useScenarioStore = defineStore('scenario', {
       this.updateActivePciSchema()
       return maxVmId
     },
-    removeVm(vmId: VmId = this.activeVmId): string[] {
+    removeVm(requestedVmId?: VmId): string[] {
+      // See updateLoadSchema for why the default is not a parameter default.
+      const vmId = requestedVmId ?? this.activeVmId
       if (!this.doc) {
         return []
       }

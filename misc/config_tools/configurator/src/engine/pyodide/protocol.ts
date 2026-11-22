@@ -65,14 +65,22 @@ export interface EngineCoverageMessage {
 
 export type EngineWorkerMessage = EngineDispatchMessage | EngineCoverageMessage
 
-/**
- * Worker reply. On success `result` is the raw dispatcher text; on failure
- * `error` is the thrown value after structured cloning (an Error keeps its
- * message).
- */
-export interface EngineWorkerResponse {
+/** Successful worker reply: `result` is the raw dispatcher text. */
+export interface EngineWorkerSuccess {
   id: number
-  ok: boolean
-  result?: string
-  error?: unknown
+  ok: true
+  result: string
 }
+
+/**
+ * Failed worker reply: `error` is the thrown value after structured cloning
+ * (an Error keeps its message).
+ */
+export interface EngineWorkerFailure {
+  id: number
+  ok: false
+  error: unknown
+}
+
+/** Worker reply, discriminated by `ok`. */
+export type EngineWorkerResponse = EngineWorkerSuccess | EngineWorkerFailure
