@@ -86,7 +86,7 @@ export default {
         inlineFooter: false,
         labelPosition: 'left',
         labelWidth: '300px',
-        labelSuffix: '：',
+        labelSuffix: '\uFF1A',
       },
       uiSchema: {
         virtio_devices: {
