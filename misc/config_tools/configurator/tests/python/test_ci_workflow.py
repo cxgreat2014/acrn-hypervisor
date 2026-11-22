@@ -59,6 +59,17 @@ class WorkflowPinTests(unittest.TestCase):
                 f'requirement has no version bound: {line}',
             )
 
+    def test_requirements_use_the_beautifulsoup4_distribution(self):
+        names = {
+            re.split(r'[<>=!~]', line, maxsplit=1)[0].strip().lower()
+            for line in REQUIREMENTS.read_text(encoding='utf-8').splitlines()
+            if line.strip()
+        }
+        self.assertIn('beautifulsoup4', names)
+        # `bs4` is a PyPI shim that does not provide the BeautifulSoup module
+        # used by the schema tooling.
+        self.assertNotIn('bs4', names)
+
     def test_missing_configurator_deb_fails_the_build(self):
         source = GEN_DEB.read_text(encoding='utf-8')
         marker = "No acrn-configurator deb found!"
