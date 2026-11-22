@@ -523,13 +523,15 @@ export const useScenarioStore = defineStore('scenario', {
               }
               // populateDefaults returns a fresh document graph without
               // runtime uids. Keep the identity of VMs that survived the
-              // round trip, then re-attach the reference sidecars.
+              // round trip, then re-attach the reference sidecars. The check
+              // above guarantees this is still the document being saved,
+              // whose VM list the pipeline has already renumbered.
               const previousUidByName = new Map<string, number>(
-                (this.doc?.vm ?? [])
+                editedDocument.vm
                   .filter((vm: ScenarioDoc) => vm.name && Number.isInteger(vm.uid))
                   .map((vm: ScenarioDoc) => [vm.name, vm.uid])
               )
-              const activeUid = this.doc?.vm?.find(
+              const activeUid = editedDocument.vm.find(
                 (vm: ScenarioDoc) => vm['@id'] === this.activeVmId
               )?.uid
               this.nextVmUid = assignVmUids(scenario, previousUidByName, this.nextVmUid)
