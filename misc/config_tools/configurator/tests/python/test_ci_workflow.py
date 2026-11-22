@@ -91,6 +91,8 @@ class NativeSurfaceTests(unittest.TestCase):
         self.assertTrue(security.get('csp'), 'the application CSP must be explicit')
         self.assertIn("default-src 'self'", security['csp'])
         self.assertIn('wasm-unsafe-eval', security['csp'])
+        self.assertNotIn("'unsafe-eval'", security['csp'])
+        self.assertNotIn("'unsafe-eval'", security['devCsp'])
 
     def test_release_builds_do_not_force_devtools(self):
         cargo = CARGO_TOML.read_text(encoding='utf-8')

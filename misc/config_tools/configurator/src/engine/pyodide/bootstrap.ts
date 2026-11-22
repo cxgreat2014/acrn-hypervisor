@@ -8,45 +8,16 @@ export default async function bootstrapPyodide(): Promise<PyodideRuntime> {
   })
   await pyodide.loadPackage(['micropip', 'lxml', 'beautifulsoup4'])
   await pyodide.runPythonAsync(`
-        import inspect
         import micropip
 
-        # Pyodide 0.20 micropip predates dependency opt-out. Preserve that API for
-        # private URL wheels without resolving dependencies from an index.
-        if "deps" not in inspect.signature(micropip.install).parameters:
-            from micropip._micropip import (
-                PACKAGE_MANAGER,
-                PackageMetadata,
-                _install_wheel,
-                _parse_wheel_url,
-                fetch_bytes,
-            )
-
-            _legacy_micropip_install = micropip.install
-
-            async def _compatible_micropip_install(requirements, keep_going=False, deps=True):
-                if deps:
-                    return await _legacy_micropip_install(
-                        requirements, keep_going=keep_going
-                    )
-
-                urls = [requirements] if isinstance(requirements, str) else requirements
-                for url in urls:
-                    name, wheel, version = _parse_wheel_url(url)
-                    name = name.lower()
-                    wheel["wheel_bytes"] = await fetch_bytes(url)
-                    await _install_wheel(name, wheel)
-                    PACKAGE_MANAGER.installed_packages[name] = PackageMetadata(
-                        name=name, version=str(version), source=url
-                    )
-
-            micropip.install = _compatible_micropip_install
+        # Every wheel is served from the application origin. Install without
+        # dependency resolution so no request can reach an external index.
         await micropip.install([
             '/third-party/xmltodict-0.12.0-py2.py3-none-any.whl',
-            '/third-party/elementpath-2.5.0-py3-none-any.whl',
+            '/third-party/elementpath-4.8.0-py3-none-any.whl',
             '/third-party/defusedxml-0.7.1-py2.py3-none-any.whl',
-            '/third-party/xmlschema-1.9.2-py3-none-any.whl'
-        ])
+            '/third-party/xmlschema-3.4.5-py3-none-any.whl'
+        ], deps=False)
         await micropip.install(
             '/third-party/acrn_config_tools-3.0-py3-none-any.whl',
             deps=False

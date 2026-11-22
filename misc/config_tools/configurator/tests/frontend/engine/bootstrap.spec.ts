@@ -18,8 +18,11 @@ describe('Pyodide bootstrap browser loading', () => {
 
         expect(parentInstall).toBeGreaterThanOrEqual(0);
         expect(engineInstall).toBeGreaterThan(parentInstall);
-        expect(source.match(/deps=False/g)).toHaveLength(2);
-        expect(source).toContain('if "deps" not in inspect.signature(micropip.install).parameters:');
+        expect(source).toContain('/third-party/elementpath-4.8.0-py3-none-any.whl');
+        expect(source).toContain('/third-party/xmlschema-3.4.5-py3-none-any.whl');
+        expect(source.match(/deps=False/g)).toHaveLength(3);
+        expect(source).not.toContain('inspect.signature');
+        expect(source).not.toContain('micropip._micropip');
     });
 
     it('returns the initialized runtime without installing browser globals', () => {
