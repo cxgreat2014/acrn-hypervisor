@@ -7,6 +7,7 @@ import {after, before, describe, test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import coverageLib from 'istanbul-lib-coverage'
 import {createBrowserSession, freePort, startStaticServer, startWebDriver} from './browserHarness.js'
+import {readEngineWorkerCoverage} from './engineCoverage.js'
 import {waitUntil as rawWaitUntil} from './webdriver.js'
 
 const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf'
@@ -540,6 +541,8 @@ async function captureCoverage(driver) {
     const coverage = await driver.executeScript('return window.__coverage__ || null')
     assert.ok(coverage && Object.keys(coverage).length > 0,
         'Coverage was requested but the browser bundle was not instrumented')
+    // The engine worker keeps its own counters; null once it was disposed.
+    const workerCoverage = await readEngineWorkerCoverage(driver)
     // A page reload replaces window.__coverage__ with a fresh zeroed map, so
     // merge each capture into the process-local total instead of overwriting
     // the file. This keeps coverage from before a reload without ever reading
@@ -548,6 +551,9 @@ async function captureCoverage(driver) {
         capturedCoverage.merge(coverage)
     } else {
         capturedCoverage = coverageLib.createCoverageMap(coverage)
+    }
+    if (workerCoverage) {
+        capturedCoverage.merge(workerCoverage)
     }
     await fs.mkdir(path.dirname(coverageFile), {recursive: true})
     await fs.writeFile(coverageFile, JSON.stringify(capturedCoverage.toJSON()))
@@ -2395,5 +2401,57 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             detail: 'The workspace changed while the Scenario was being saved. Nothing was written.',
             writes: 0,
         })
+    })
+
+    test('fails waiting engine requests on a worker error and keeps serving later ones', async () => {
+        const outcome = await runAppScript(driver, `
+            const engine = globals.$engine;
+            const client = engine.client;
+            const describe = error => ({name: error.name, kind: error.kind, message: error.message});
+            // Keep one request waiting without sending it, so the error event
+            // is guaranteed to find it pending.
+            const send = client.send;
+            client.send = () => {};
+            const waiting = engine.validateScenarioStructure({xml: '<acrn-config/>'});
+            client.send = send;
+            // An unknown message type makes the worker throw. The page sees
+            // that as an error event on its Worker object.
+            client.worker.postMessage({type: 'unknown-probe'});
+            const failed = await Promise.race([
+                waiting.then(() => 'resolved', describe),
+                new Promise(resolve => setTimeout(() => resolve('no error event'), 15000)),
+            ]);
+            const recovered = await engine.validateScenarioStructure({xml: '<acrn-config/>'});
+            return {failed, recovered: typeof recovered};
+        `)
+
+        assert.deepEqual(outcome.failed, {
+            name: 'EngineError',
+            kind: 'structure',
+            message: outcome.failed.message,
+        })
+        assert.match(outcome.failed.message, /^The configuration engine worker failed: /)
+        assert.equal(outcome.recovered, 'string',
+            'the worker must keep serving requests after an error event')
+    })
+
+    // Keep this test last: it terminates the engine worker for the page.
+    test('terminates the engine worker on dispose and rejects its requests', async () => {
+        // Collect the worker counters while the worker can still answer.
+        await captureCoverage(driver)
+        const outcome = await runAppScript(driver, `
+            const engine = globals.$engine;
+            const describe = error => ({name: error.name, kind: error.kind, message: error.message});
+            const waiting = engine.generateConfigSummary({boardXml: '', scenarioXml: ''});
+            await engine.dispose();
+            const pending = await waiting.then(() => 'resolved', describe);
+            const later = await engine.validateBoardStructure({xml: '<board/>'})
+                .then(() => 'resolved', describe);
+            return {pending, later};
+        `)
+
+        const disposed = 'The configuration engine has been disposed.'
+        assert.deepEqual(outcome.pending, {name: 'EngineError', kind: 'runtime', message: disposed})
+        assert.deepEqual(outcome.later, {name: 'EngineError', kind: 'structure', message: disposed})
     })
 })

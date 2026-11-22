@@ -7,6 +7,8 @@ import os from 'node:os'
 import path from 'node:path'
 import {after, before, describe, test as nodeTest} from 'node:test'
 import {fileURLToPath} from 'node:url'
+import coverageLib from 'istanbul-lib-coverage'
+import {readEngineWorkerCoverage} from './engineCoverage.js'
 import {createShardFilter} from './shard.js'
 import {waitUntil as rawWaitUntil, WebDriverClient} from './webdriver.js'
 
@@ -547,9 +549,16 @@ async function captureCoverage(driver) {
     if (process.env.E2E_COVERAGE !== 'true') {
         return
     }
-    const coverage = await driver.executeScript('return window.__coverage__ || null')
-    assert.ok(coverage && Object.keys(coverage).length > 0,
+    const pageCoverage = await driver.executeScript('return window.__coverage__ || null')
+    assert.ok(pageCoverage && Object.keys(pageCoverage).length > 0,
         'Coverage was requested but the application was not instrumented')
+    // The engine worker has its own global scope and counters.
+    const coverageMap = coverageLib.createCoverageMap(pageCoverage)
+    const workerCoverage = await readEngineWorkerCoverage(driver)
+    if (workerCoverage) {
+        coverageMap.merge(workerCoverage)
+    }
+    const coverage = coverageMap.toJSON()
     const coverageDirectory = path.join(packageRoot, 'coverage', 'e2e')
     const shardSuffix = E2E_SHARDS > 1 ? `-${E2E_SHARD}` : ''
     const nativeCoverage = path.join(coverageDirectory, `native${shardSuffix}.json`)
