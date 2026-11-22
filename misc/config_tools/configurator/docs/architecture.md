@@ -251,20 +251,35 @@ The following behavior must be preserved:
 and trailing-separator helpers without importing Tauri. The Tauri adapter uses
 native IPC and plugins; WebMock supplies browser equivalents.
 
-The backend manages `AppState {config: Mutex<UserConfig>}` once at startup.
-History read-modify-write operations occur under one lock. The working folder is
-owned by the frontend workspace store and passed explicitly to filesystem
-commands.
+The backend manages `AppState {config, fs_scopes, e2e_dialog}` once at startup.
+History read-modify-write operations occur under one lock. Filesystem commands
+are constrained by a session-only `FsScopes`:
+
+- `workspaces`: user-approved working folders. Their direct children can be
+  read, written and removed.
+- `files`: exact read-only files chosen through the native file picker or found
+  in the Board/Scenario history.
+
+A working folder can be anywhere on the filesystem. It is granted by the native
+folder picker, by a typed path followed by a native confirmation, or by the
+Rust-owned recent-folder history. Route parameters and arbitrary frontend
+strings never grant access on their own. Writes and removals are limited to
+`scenario.xml`, `config_summary.rst`, `launch*.sh` and `*.board.xml` directly
+inside an approved workspace. `acrn_create_dir` no longer exists; missing
+working folders are created by `approve_workspace` after confirmation.
+
 `fsutil::write_file` uses a same-directory temporary file, `sync_all`, and atomic
 replacement while preserving permissions. Windows uses `MoveFileExW`, and
 failures clean up temporary files.
 
-The IPC surface is limited to `acrn_read`, `acrn_write`, `acrn_read_dir`,
-`acrn_create_dir`, `acrn_remove_file`, `get_history`, `add_history`,
-`force_reset`, `get_home`, and `open_devtools`. The command error contract is
-still `Result<T, String>`, not structured `{code, message}` errors. Release
-builds compile without developer tools and apply the Content Security Policy
-declared in `src-tauri/tauri.conf.json`.
+The IPC surface is limited to the scoped filesystem commands, the workspace and
+dialog commands (`pick_workspace`, `approve_workspace`, `open_workspace`,
+`pick_import_file`), history commands, `get_home`, and `open_devtools`. The
+command error contract is still `Result<T, String>`, not structured
+`{code, message}` errors. Release builds compile without developer tools and
+apply the Content Security Policy declared in `src-tauri/tauri.conf.json`.
+The `e2e_*` commands are inert unless the application is started with
+`ACRN_CONFIGURATOR_E2E=1`.
 
 ## 7. Extension Guides
 

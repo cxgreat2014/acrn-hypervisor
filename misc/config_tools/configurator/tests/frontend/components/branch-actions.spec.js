@@ -690,8 +690,17 @@ describe('welcome folder branches', () => {
         const empty = {
             WorkingFolder: '/work/',
             defaultWorkingFolder: '/default/',
-            workspaceStore: {homeDir: '/home/user', pathSeparator: '/'},
-            $platform: {fs: {list: () => Promise.resolve([])}},
+            workspaceStore: {
+                homeDir: '/home/user',
+                pathSeparator: '/',
+                addHistory: () => Promise.resolve()
+            },
+            $platform: {
+                fs: {
+                    list: () => Promise.resolve([]),
+                    approveWorkingFolder: (path) => Promise.resolve(path)
+                }
+            },
             nextPage
         }
         await NewConfiguration.methods.usingWorkingFolder.call(empty)

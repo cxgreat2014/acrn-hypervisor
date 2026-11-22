@@ -170,7 +170,7 @@ describe('file loading and cleanup', () => {
         vi.stubGlobal('alert', vi.fn())
         vi.spyOn(platform.fs, 'list').mockResolvedValue([{path: '/work/scenario.xml'}])
         vi.spyOn(platform.fs, 'removeFile').mockRejectedValue(new Error('permission denied'))
-        const createDir = vi.spyOn(platform.fs, 'createDir')
+        const approve = vi.spyOn(platform.fs, 'approveWorkingFolder')
         const workspaceStore = useWorkspaceStore()
         workspaceStore.homeDir = '/home/test'
         workspaceStore.pathSeparator = '/'
@@ -189,6 +189,6 @@ describe('file loading and cleanup', () => {
             'Warning: delete previous config files in the following working folder: \n/work/?'
         )
         expect(context.nextPage).not.toHaveBeenCalled()
-        expect(createDir).not.toHaveBeenCalled()
+        expect(approve).toHaveBeenCalledWith('/work/')
     })
 })

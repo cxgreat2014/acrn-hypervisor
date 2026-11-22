@@ -132,17 +132,14 @@ export class WebMockFs implements FsPort {
     }
   }
 
-  async createDir(path: string, recursive = true): Promise<void> {
-    if (!recursive) {
-      const parent = this.parentPath(path)
-      if (parent && !this.hasDirectory(parent)) {
-        throw new Error(`Parent directory does not exist: ${parent}`)
-      }
-    }
+  async approveWorkingFolder(path: string): Promise<string> {
     this.directories.add(path)
-    if (recursive) {
-      this.rememberParentDirectories(joinPath(path, 'placeholder'))
-    }
+    this.rememberParentDirectories(joinPath(path, 'placeholder'))
+    return path
+  }
+
+  async openWorkingFolder(_path: string): Promise<void> {
+    // The browser mock has no native scope to register.
   }
 
   join(...parts: string[]): string {

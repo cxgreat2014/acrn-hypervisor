@@ -7,6 +7,7 @@ mod commands;
 mod config;
 mod error;
 mod fsutil;
+mod scopes;
 mod state;
 
 struct StderrLogger;
@@ -38,11 +39,18 @@ fn main() {
             commands::history::get_history,
             commands::history::add_history,
             commands::history::force_reset,
+            commands::workspace::pick_workspace,
+            commands::workspace::approve_workspace,
+            commands::workspace::open_workspace,
+            commands::workspace::pick_import_file,
+            commands::workspace::e2e_set_dialog_response,
+            commands::workspace::e2e_dialog_open_count,
+            commands::workspace::e2e_grant_workspace,
+            commands::workspace::e2e_grant_file,
             commands::workspace::get_home,
             commands::fs::acrn_read,
             commands::fs::acrn_write,
             commands::fs::acrn_read_dir,
-            commands::fs::acrn_create_dir,
             commands::fs::acrn_remove_file,
             commands::workspace::open_devtools
         ])

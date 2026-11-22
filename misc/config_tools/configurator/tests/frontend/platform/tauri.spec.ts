@@ -22,10 +22,11 @@ describe('Tauri platform ports', () => {
         vi.resetAllMocks();
     });
 
-    it('maps filesystem operations to the existing commands', async () => {
+    it('maps filesystem operations to the scoped commands', async () => {
         (invoke as any).mockResolvedValueOnce('board xml');
         (invoke as any).mockResolvedValueOnce(undefined);
         (invoke as any).mockResolvedValueOnce([{path: '/work/scenario.xml', children: null}]);
+        (invoke as any).mockResolvedValueOnce('/work/nested');
         (invoke as any).mockResolvedValue(undefined);
         const platform = createTauriPlatform();
 
@@ -34,16 +35,19 @@ describe('Tauri platform ports', () => {
         await expect(platform.fs.list('/work', false)).resolves.toEqual([
             {path: '/work/scenario.xml', children: null},
         ]);
-        await platform.fs.createDir('/work/nested', true);
+        await expect(platform.fs.approveWorkingFolder('/work/nested'))
+            .resolves.toBe('/work/nested');
+        await platform.fs.openWorkingFolder('/work/nested');
         await platform.fs.removeFile('/work/old.xml');
 
         expect(invoke).toHaveBeenNthCalledWith(1, 'acrn_read', {filePath: '/work/board.xml'});
         expect(invoke).toHaveBeenNthCalledWith(2, 'acrn_write', {
             filePath: '/work/scenario.xml', contents: 'scenario xml',
         });
-        expect(invoke).toHaveBeenNthCalledWith(3, 'acrn_read_dir', {path: '/work', recursive: false});
-        expect(invoke).toHaveBeenNthCalledWith(4, 'acrn_create_dir', {path: '/work/nested', recursive: true});
-        expect(invoke).toHaveBeenNthCalledWith(5, 'acrn_remove_file', {path: '/work/old.xml'});
+        expect(invoke).toHaveBeenNthCalledWith(3, 'acrn_read_dir', {path: '/work'});
+        expect(invoke).toHaveBeenNthCalledWith(4, 'approve_workspace', {path: '/work/nested'});
+        expect(invoke).toHaveBeenNthCalledWith(5, 'open_workspace', {path: '/work/nested'});
+        expect(invoke).toHaveBeenNthCalledWith(6, 'acrn_remove_file', {path: '/work/old.xml'});
     });
 
     it('lists a directory non-recursively when no flag is supplied', async () => {
@@ -53,21 +57,27 @@ describe('Tauri platform ports', () => {
         await expect(platform.fs.list('/work')).resolves.toEqual([
             {path: '/work/board.xml', children: null},
         ]);
-        expect(invoke).toHaveBeenCalledWith('acrn_read_dir', {path: '/work', recursive: false});
+        expect(invoke).toHaveBeenCalledWith('acrn_read_dir', {path: '/work'});
     });
 
-    it('preserves history, dialog, and home-directory behavior', async () => {
+    it('preserves history, scoped dialogs, and home-directory behavior', async () => {
         (invoke as any).mockResolvedValueOnce('["/work/"]');
         (invoke as any).mockResolvedValueOnce(undefined);
         (invoke as any).mockResolvedValueOnce('/home/test');
-        (dialog.open as any).mockResolvedValue('/work/board.xml');
+        (invoke as any).mockResolvedValueOnce('/work/');
+        (invoke as any).mockResolvedValueOnce('/work/board.xml');
         (dialog.confirm as any).mockResolvedValue(true);
         const platform = createTauriPlatform();
 
         await expect(platform.history.get('WorkingFolder')).resolves.toEqual(['/work/']);
         await platform.history.add('WorkingFolder', '/work/');
         await expect(platform.getHome()).resolves.toBe('/home/test');
-        await expect(platform.dialog.open({directory: true})).resolves.toBe('/work/board.xml');
+        await expect(platform.dialog.open({directory: true})).resolves.toBe('/work/');
+        await expect(platform.dialog.open({
+            directory: false,
+            title: 'Open Board XML',
+            filters: [{name: 'Board XML', extensions: ['xml']}],
+        })).resolves.toBe('/work/board.xml');
         await expect(platform.dialog.confirm('Continue?', {title: 'Configurator'})).resolves.toBe(true);
 
         expect(invoke).toHaveBeenCalledWith('get_history', {historyType: 'WorkingFolder'});
@@ -75,7 +85,10 @@ describe('Tauri platform ports', () => {
             historyType: 'WorkingFolder', historyPath: '/work/',
         });
         expect(invoke).toHaveBeenCalledWith('get_home');
-        expect(dialog.open).toHaveBeenCalledWith({directory: true});
+        expect(invoke).toHaveBeenCalledWith('pick_workspace');
+        expect(invoke).toHaveBeenCalledWith('pick_import_file', {
+            title: 'Open Board XML', extensions: ['xml'],
+        });
         expect(dialog.confirm).toHaveBeenCalledWith('Continue?', {title: 'Configurator'});
     });
 

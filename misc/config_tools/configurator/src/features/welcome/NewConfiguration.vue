@@ -53,6 +53,7 @@ export default {
     return {
       defaultWorkingFolder,
       WorkingFolder,
+      pickedFolder: '',
     }
   },
   computed: {
@@ -97,25 +98,41 @@ export default {
         this.workspaceStore.pathSeparator
       )
       folderPath = ensureTrailingSeparator(folderPath, this.workspaceStore.pathSeparator)
-      this.WorkingFolder = folderPath
 
-      let files
-      try {
-        files = await this.$platform.fs.list(folderPath, false)
-      } catch (error) {
+      let approved
+      if (this.pickedFolder && this.pickedFolder === folderPath) {
+        // The folder picker already granted this exact folder.
+        approved = folderPath
+      } else {
         try {
-          await this.$platform.fs.createDir(folderPath)
-          this.nextPage(folderPath)
+          approved = await this.$platform.fs.approveWorkingFolder(folderPath)
         } catch (err) {
           console.error(err)
           alert(`${err}`)
+          return
         }
+      }
+      approved = ensureTrailingSeparator(approved, this.workspaceStore.pathSeparator)
+      this.WorkingFolder = approved
+
+      try {
+        await this.workspaceStore.addHistory('WorkingFolder', approved)
+      } catch (historyError) {
+        console.warn(`Working folder could not be saved to history: ${historyError}`)
+      }
+
+      let files
+      try {
+        files = await this.$platform.fs.list(approved, false)
+      } catch (err) {
+        console.error(err)
+        alert(`${err}`)
         return
       }
 
       if (files.length > 0) {
         const confirmed = await this.$platform.dialog.confirm(
-          `Warning: delete previous config files in the following working folder: \n${folderPath}?`
+          `Warning: delete previous config files in the following working folder: \n${approved}?`
         )
         if (!confirmed) {
           return
@@ -128,7 +145,7 @@ export default {
           return
         }
       }
-      this.nextPage(folderPath)
+      this.nextPage(approved)
     },
     openFolder() {
       this.$platform.dialog
@@ -138,7 +155,10 @@ export default {
           multiple: false,
         })
         .then((folderPath) => {
-          if (folderPath) this.WorkingFolder = folderPath + this.workspaceStore.pathSeparator
+          if (folderPath) {
+            this.pickedFolder = folderPath + this.workspaceStore.pathSeparator
+            this.WorkingFolder = this.pickedFolder
+          }
         })
     },
   },

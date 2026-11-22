@@ -33,6 +33,18 @@ async function main() {
       () => serializedScenarioSchema
     )
   )
+  router.beforeEach(async (to) => {
+    if (to.name === 'Config') {
+      try {
+        await platform.fs.openWorkingFolder(String(to.params.WorkingFolder ?? ''))
+      } catch (error) {
+        console.warn(`Working folder is not approved: ${error}`)
+        return { name: 'Welcome' }
+      }
+    }
+    return true
+  })
+
   const app = createApp(App)
   const pinia = createPinia()
   pinia.use(createServicePlugin({ engine, platform }))

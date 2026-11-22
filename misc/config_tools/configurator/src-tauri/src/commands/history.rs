@@ -93,6 +93,8 @@ mod tests {
         fs::write(&config_path, "{}").unwrap();
         let state = Arc::new(AppState {
             config: Mutex::new(UserConfig::init(config_path)),
+            fs_scopes: Mutex::new(crate::scopes::FsScopes::default()),
+            e2e_dialog: Mutex::new(crate::state::E2eDialogState::default()),
         });
 
         let handles: Vec<_> = (0..THREADS)

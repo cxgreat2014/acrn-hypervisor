@@ -173,7 +173,11 @@ export default {
           oldBoardPath !== boardFileNewPath &&
           oldBoardPath.startsWith(this.WorkingFolder)
         ) {
-          await this.$platform.fs.removeFile(oldBoardPath)
+          try {
+            await this.$platform.fs.removeFile(oldBoardPath)
+          } catch (cleanupError) {
+            console.warn(`Previous Board could not be removed: ${cleanupError}`)
+          }
         }
         try {
           await this.workspaceStore.addHistory('Board', boardFileNewPath)

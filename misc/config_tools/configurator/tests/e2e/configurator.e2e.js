@@ -175,7 +175,13 @@ async function selectNaiveOption(driver, label, option) {
 }
 
 async function setDialogResponses(driver, responses) {
-    await driver.executeScript('window.__e2eDialogResponses = arguments[0]', [responses])
+    await driver.executeScript(`
+        window.__e2eDialogResponses = arguments[0];
+        return window.__TAURI_INTERNALS__.invoke('e2e_set_dialog_response', {
+            open: arguments[0].open,
+            confirm: arguments[0].confirm
+        });
+    `, [responses])
 }
 
 async function clickWidgetTool(driver, selector, tool = 1, occurrence = 0) {
@@ -704,11 +710,7 @@ async function mockNativeDialogs(driver, {open = null, confirm = true} = {}) {
             const command = decodeURIComponent(url.slice('ipc://localhost/'.length));
             const current = window.__e2eDialogResponses;
             let result;
-            if (command === 'plugin:dialog|open') {
-                const args = JSON.parse(init.body || '{}');
-                window.__e2eDialogTitles.push(args?.options?.title || '');
-                result = current.open;
-            } else if (command === 'plugin:dialog|confirm') {
+            if (command === 'plugin:dialog|confirm') {
                 result = current.confirm;
             } else if (command === 'plugin:dialog|message') {
                 const args = JSON.parse(init.body || '{}');
@@ -725,6 +727,12 @@ async function mockNativeDialogs(driver, {open = null, confirm = true} = {}) {
                 }
             }));
         };
+    `, [{open, confirm}])
+    await driver.executeScript(`
+        return window.__TAURI_INTERNALS__.invoke('e2e_set_dialog_response', {
+            open: arguments[0].open,
+            confirm: arguments[0].confirm
+        });
     `, [{open, confirm}])
     const dialogMock = await driver.executeScript(`
         return window.fetch.toString().includes('__e2eOriginalFetch');
@@ -913,6 +921,7 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         ], {
             env: {
                 ...process.env,
+                ACRN_CONFIGURATOR_E2E: '1',
                 HOME: home,
                 XDG_CONFIG_HOME: configHome,
                 DISPLAY: process.env.DISPLAY || ':0',
@@ -2703,6 +2712,9 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
             message: 'the application to remain responsive after minimizing and restoring'
         })
+        // Give the window manager a moment to settle before the next WebDriver
+        // session interacts with native dialogs.
+        await new Promise(resolve => setTimeout(resolve, 1000))
     })
 
     test('selects non-default recent working folders and scenarios', async () => {
@@ -2873,7 +2885,7 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 `, [board]), {message: `the browsed board ${board} to be selected`})
             }
             const dialogTitles = await driver.executeScript(
-                'return window.__e2eDialogTitles.length')
+                'return window.__TAURI_INTERNALS__.invoke("e2e_dialog_open_count")')
             await selectOptionByValue(driver, fixture.boardPath)
             await installDelayedReads(driver, [fixture.boardPath], 1500)
             await driver.executeScript(`
@@ -2888,7 +2900,9 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 'return window.__e2eSlowReadsStarted.includes(arguments[0])',
                 [fixture.boardPath]), {message: 'the delayed board read to start'})
             await clickByText(driver, 'a', 'Browse for file')
-            assert.equal(await driver.executeScript('return window.__e2eDialogTitles.length'),
+            assert.equal(
+                await driver.executeScript(
+                    'return window.__TAURI_INTERNALS__.invoke("e2e_dialog_open_count")'),
                 dialogTitles,
                 'Browse for file must be ignored while a Board import is in flight')
             await waitUntil(async () => await driver.executeScript(
@@ -2919,7 +2933,8 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             console.error(`Board guard diagnostics: ${JSON.stringify({
                 body: await driver.bodyText().catch(() => null),
                 alerts: await driver.executeScript('return window.__e2eAlerts').catch(() => null),
-                dialogs: await driver.executeScript('return window.__e2eDialogTitles')
+                dialogs: await driver.executeScript(
+                    'return window.__TAURI_INTERNALS__.invoke("e2e_dialog_open_count")')
                     .catch(() => null),
                 diagnostics: await diagnosticMessages(driver).catch(() => null),
             })}`)

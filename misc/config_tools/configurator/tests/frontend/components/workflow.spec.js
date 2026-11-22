@@ -55,9 +55,10 @@ describe('configuration workflow components', () => {
         expect(wrapper.emitted('boardUpdate')[0][0].name).toBe('generic_board.board.xml')
     })
 
-    it('opens a new folder with the expected route state', async () => {
-        vi.spyOn(platform.fs, 'list').mockRejectedValue(new Error('missing directory'))
-        const createDir = vi.spyOn(platform.fs, 'createDir').mockResolvedValue()
+    it('approves a new folder and opens the expected route state', async () => {
+        vi.spyOn(platform.fs, 'list').mockResolvedValue([])
+        const approve = vi.spyOn(platform.fs, 'approveWorkingFolder')
+            .mockResolvedValue('/tmp/acrn component/')
         const push = vi.fn()
         const wrapper = mount(NewConfiguration, {
             global: serviceGlobals(services, {mocks: {$router: {push}}})
@@ -68,7 +69,7 @@ describe('configuration workflow components', () => {
         await wrapper.get('button').trigger('click')
         await flushPromises()
 
-        expect(createDir).toHaveBeenCalledWith('/tmp/acrn component/')
+        expect(approve).toHaveBeenCalledWith('/tmp/acrn component/')
         expect(push).toHaveBeenCalledWith({
             name: 'Config',
             params: {WorkingFolder: '/tmp/acrn component/'},

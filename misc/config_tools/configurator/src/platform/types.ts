@@ -13,7 +13,10 @@ export interface FsPort {
   writeTextAtomic(path: string, content: string): Promise<void>
   list(path: string, recursive?: boolean): Promise<DirEntry[]>
   removeFile(path: string): Promise<void>
-  createDir(path: string, recursive?: boolean): Promise<void>
+  /** Approve (and create if needed) a working folder chosen by the user. */
+  approveWorkingFolder(path: string): Promise<string>
+  /** Grant an already-known working folder from the Rust-owned history. */
+  openWorkingFolder(path: string): Promise<void>
   join(...parts: string[]): string
 }
 

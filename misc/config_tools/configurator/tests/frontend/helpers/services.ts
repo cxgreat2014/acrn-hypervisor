@@ -29,7 +29,8 @@ export function createFakePlatform(overrides: Partial<PlatformPorts> = {}): Plat
             writeTextAtomic: vi.fn(() => Promise.resolve()),
             list: vi.fn(() => Promise.resolve([])),
             removeFile: vi.fn(() => Promise.resolve()),
-            createDir: vi.fn(() => Promise.resolve()),
+            approveWorkingFolder: vi.fn((path: string) => Promise.resolve(path)),
+            openWorkingFolder: vi.fn(() => Promise.resolve()),
             join: vi.fn((...parts: string[]) => joinPath(...parts)),
         },
         dialog: {

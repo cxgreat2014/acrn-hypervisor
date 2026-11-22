@@ -23,16 +23,20 @@ export class TauriFs implements FsPort {
     await invoke('acrn_write', { filePath: path, contents: content })
   }
 
-  list(path: string, recursive = false): Promise<DirEntry[]> {
-    return invoke<DirEntry[]>('acrn_read_dir', { path, recursive })
+  list(path: string, _recursive = false): Promise<DirEntry[]> {
+    return invoke<DirEntry[]>('acrn_read_dir', { path })
   }
 
   async removeFile(path: string): Promise<void> {
     await invoke('acrn_remove_file', { path })
   }
 
-  async createDir(path: string, recursive = true): Promise<void> {
-    await invoke('acrn_create_dir', { path, recursive })
+  async approveWorkingFolder(path: string): Promise<string> {
+    return invoke<string>('approve_workspace', { path })
+  }
+
+  async openWorkingFolder(path: string): Promise<void> {
+    await invoke('open_workspace', { path })
   }
 
   join(...parts: string[]): string {
@@ -42,7 +46,14 @@ export class TauriFs implements FsPort {
 
 export class TauriDialog implements DialogPort {
   open(options: OpenDialogOptions): Promise<DialogResult> {
-    return dialog.open(options) as Promise<DialogResult>
+    if (options.directory) {
+      return invoke<string | null>('pick_workspace')
+    }
+    const extensions = options.filters?.flatMap((filter) => filter.extensions) ?? ['xml']
+    return invoke<string | null>('pick_import_file', {
+      title: options.title ?? null,
+      extensions,
+    })
   }
 
   confirm(message: string, options?: string | ConfirmDialogOptions): Promise<boolean> {

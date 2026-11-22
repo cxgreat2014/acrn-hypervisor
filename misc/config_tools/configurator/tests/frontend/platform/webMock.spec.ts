@@ -29,11 +29,12 @@ describe('browser platform mock', () => {
         await expect(platform.fs.readText('/work/board.xml')).rejects.toThrow('File does not exist');
     });
 
-    it('supports directory creation and the same path joining contract', async () => {
+    it('approves working folders and keeps the same path joining contract', async () => {
         const platform = createWebMockPlatform();
-        await platform.fs.createDir('/work/nested', true);
+        await expect(platform.fs.approveWorkingFolder('/work/nested')).resolves.toBe('/work/nested');
         await expect(platform.fs.list('/work/nested')).resolves.toEqual([]);
         await expect(platform.fs.list('/work/nested/')).resolves.toEqual([]);
+        await expect(platform.fs.openWorkingFolder('/work/nested')).resolves.toBeUndefined();
         expect(platform.fs.join('/work', 'nested', 'scenario.xml')).toBe('/work/nested/scenario.xml');
     });
 
@@ -72,37 +73,32 @@ describe('browser platform mock', () => {
             },
         ]);
 
-        await platform.fs.createDir('C:\\work', true);
-        await platform.fs.createDir('C:\\work\\empty', false);
+        await platform.fs.approveWorkingFolder('C:\\work');
+        await platform.fs.approveWorkingFolder('C:\\work\\empty');
         await expect(platform.fs.list('C:\\work\\empty')).resolves.toEqual([]);
         await expect(platform.fs.list('C:\\work\\empty\\')).resolves.toEqual([]);
-        await expect(platform.fs.createDir('C:\\missing\\child', false))
-            .rejects.toThrow('Parent directory does not exist: C:\\missing');
     });
 
-    it('creates non-recursive directories at filesystem and relative roots', async () => {
+    it('approves nested working folders without pre-creating parents', async () => {
         const platform = createWebMockPlatform({files: {'/seed/file.txt': 'seed'}});
 
-        await platform.fs.createDir('/', true);
-        await platform.fs.createDir('/root-child', false);
+        await platform.fs.approveWorkingFolder('/root-child');
         await expect(platform.fs.list('/root-child')).resolves.toEqual([]);
 
-        await platform.fs.createDir('standalone', false);
+        await platform.fs.approveWorkingFolder('standalone');
         await expect(platform.fs.list('standalone')).resolves.toEqual([]);
 
-        await platform.fs.createDir('/deep/nested');
+        await platform.fs.approveWorkingFolder('/deep/nested');
         await expect(platform.fs.list('/deep/nested')).resolves.toEqual([]);
     });
 
-    it('reports missing files, directories, and non-recursive parents', async () => {
+    it('reports missing files and directories', async () => {
         const platform = createWebMockPlatform();
 
         await expect(platform.fs.readText('/missing.txt'))
             .rejects.toThrow('File does not exist: /missing.txt');
         await expect(platform.fs.list('/missing'))
             .rejects.toThrow('Directory does not exist: /missing');
-        await expect(platform.fs.createDir('/missing/child', false))
-            .rejects.toThrow('Parent directory does not exist: /missing');
         await expect(platform.fs.removeFile('/missing.txt'))
             .rejects.toThrow('File does not exist: /missing.txt');
     });
