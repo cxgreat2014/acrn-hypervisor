@@ -131,7 +131,7 @@ async function invoke(driver, command, args = {}) {
 async function invokeError(driver, command, args = {}) {
   return driver.executeScript(`
     return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])
-      .then(() => null, error => String(error));
+      .then(() => null, error => typeof error === 'string' ? error : error.message);
   `, [command, args])
 }
 

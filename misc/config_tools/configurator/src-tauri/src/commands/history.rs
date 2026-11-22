@@ -3,12 +3,12 @@ use std::path::Path;
 use tauri::State;
 
 use crate::config::HistoryType;
-use crate::error::CommandResult;
+use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 
 #[tauri::command]
-pub fn get_history(history_type: HistoryType, state: State<'_, AppState>) -> Result<String, ()> {
-    let config = state.config.lock().map_err(|_| ())?;
+pub fn get_history(history_type: HistoryType, state: State<'_, AppState>) -> CommandResult<String> {
+    let config = state.config.lock()?;
     let history = config.get_history(history_type);
     // Filter out empty strings and history paths that no longer exist.
     let clean_history: Vec<&String> = match history_type {
@@ -35,7 +35,7 @@ fn record_history(
     history_path: &Path,
 ) -> CommandResult<()> {
     // Keep the complete read-modify-write sequence under one lock.
-    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let mut config = state.config.lock()?;
     config.add_history(history_type, history_path);
     config.save_config()
 }
@@ -48,14 +48,16 @@ pub fn add_history(
 ) -> CommandResult<()> {
     let path_buf = Path::new(&history_path);
     if !(path_buf.is_dir() || path_buf.is_file()) {
-        return Err("Not a validate dir or file path.".to_string());
+        return Err(CommandError::InvalidPath(
+            "Not a validate dir or file path.".to_string(),
+        ));
     }
     record_history(&state, history_type, path_buf)
 }
 
 #[tauri::command]
 pub fn force_reset(state: State<'_, AppState>) -> CommandResult<()> {
-    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let mut config = state.config.lock()?;
     config.force_reset()
 }
 

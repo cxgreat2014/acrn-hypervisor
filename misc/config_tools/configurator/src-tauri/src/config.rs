@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 
-use crate::error::CommandResult;
+use crate::error::{CommandError, CommandResult};
 use crate::fsutil::write_file;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
@@ -40,7 +40,7 @@ impl ConfigData {
     }
 
     fn deserialize(config_json: &str) -> CommandResult<Self> {
-        serde_json::from_str(config_json).map_err(|e| e.to_string())
+        Ok(serde_json::from_str(config_json)?)
     }
 }
 
@@ -73,7 +73,9 @@ impl UserConfig {
                 log::info!("get config_dir error! fallback to get home_dir.");
                 match dirs::home_dir() {
                     None => {
-                        return Err("get config_dir and home_dir error!".to_string());
+                        return Err(CommandError::ConfigUnavailable(
+                            "get config_dir and home_dir error!".to_string(),
+                        ));
                     }
                     Some(path) => path,
                 }
@@ -86,7 +88,7 @@ impl UserConfig {
         if !config_dir.is_dir() {
             if let Err(e) = fs::create_dir_all(&config_dir) {
                 log::warn!("Create configurator config dir failed, {}", e);
-                return Err(e.to_string());
+                return Err(e.into());
             }
         }
 
@@ -94,7 +96,7 @@ impl UserConfig {
         if !default_config_path.is_file() {
             let empty_config = ConfigData::new();
             if let Err(e) = fs::write(&default_config_path, empty_config.serialize()) {
-                return Err(e.to_string());
+                return Err(e.into());
             }
         }
         Ok(default_config_path)
@@ -135,9 +137,9 @@ impl UserConfig {
 
     pub fn save_config(&self) -> CommandResult<()> {
         if !self.config_write_enable {
-            return Err(
+            return Err(CommandError::ConfigWriteDisabled(
                 "Config writes are disabled to preserve the existing config file.".to_string(),
-            );
+            ));
         }
         write_file(&self.config_path, &self.config_data.serialize()).map_err(|e| {
             log::warn!("Write config error! error:{}", e);
@@ -199,7 +201,16 @@ mod tests {
         let mut config = UserConfig::init(config_path.clone());
         config.add_history(HistoryType::Scenario, Path::new("scenario.xml"));
 
-        assert!(config.save_config().is_err());
+        assert_eq!(
+            config.save_config().unwrap_err(),
+            CommandError::ConfigWriteDisabled(
+                "Config writes are disabled to preserve the existing config file.".to_string()
+            )
+        );
+        assert!(matches!(
+            ConfigData::deserialize(damaged_config),
+            Err(CommandError::ConfigCorrupt(_))
+        ));
         assert_eq!(fs::read_to_string(&config_path).unwrap(), damaged_config);
         fs::remove_dir_all(directory).unwrap();
     }

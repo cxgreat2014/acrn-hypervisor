@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-use crate::error::CommandResult;
+use crate::error::{CommandError, CommandResult};
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(not(windows))]
 fn replace_file(source: &Path, destination: &Path) -> CommandResult<()> {
-    fs::rename(source, destination).map_err(|e| e.to_string())
+    Ok(fs::rename(source, destination)?)
 }
 
 #[cfg(windows)]
@@ -39,7 +39,7 @@ fn replace_file(source: &Path, destination: &Path) -> CommandResult<()> {
         )
     };
     if result == 0 {
-        Err(io::Error::last_os_error().to_string())
+        Err(io::Error::last_os_error().into())
     } else {
         Ok(())
     }
@@ -48,7 +48,9 @@ fn replace_file(source: &Path, destination: &Path) -> CommandResult<()> {
 pub fn write_file(path: &Path, content: &str) -> CommandResult<()> {
     let file_name = path
         .file_name()
-        .ok_or_else(|| format!("Invalid destination path: {}", path.display()))?
+        .ok_or_else(|| {
+            CommandError::InvalidPath(format!("Invalid destination path: {}", path.display()))
+        })?
         .to_string_lossy();
     let temporary_path = path.with_file_name(format!(
         ".{}.{}.{}.tmp",
@@ -63,17 +65,14 @@ pub fn write_file(path: &Path, content: &str) -> CommandResult<()> {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&temporary_path)
-            .map_err(|e| e.to_string())?;
-        file.write_all(content.as_bytes())
-            .map_err(|e| e.to_string())?;
+            .open(&temporary_path)?;
+        file.write_all(content.as_bytes())?;
         match fs::metadata(path) {
-            Ok(metadata) => fs::set_permissions(&temporary_path, metadata.permissions())
-                .map_err(|e| e.to_string())?,
+            Ok(metadata) => fs::set_permissions(&temporary_path, metadata.permissions())?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(error.into()),
         }
-        file.sync_all().map_err(|e| e.to_string())?;
+        file.sync_all()?;
         replace_file(&temporary_path, path)
     })();
 
@@ -140,6 +139,28 @@ mod tests {
 
         assert_eq!(fs::read_to_string(&destination).unwrap(), "new scenario");
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn write_file_classifies_invalid_and_missing_destinations() {
+        let root = if cfg!(windows) {
+            Path::new("C:\\")
+        } else {
+            Path::new("/")
+        };
+        assert_eq!(
+            write_file(root, "content").unwrap_err(),
+            CommandError::InvalidPath(format!("Invalid destination path: {}", root.display()))
+        );
+
+        let directory = test_directory("missing-parent");
+        let destination = directory.join("missing").join("scenario.xml");
+        assert!(matches!(
+            write_file(&destination, "content"),
+            Err(CommandError::NotFound(_))
+        ));
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
         fs::remove_dir_all(directory).unwrap();
     }
 

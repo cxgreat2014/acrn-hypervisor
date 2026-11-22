@@ -3921,6 +3921,7 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                     out.approveDenied = 'resolved';
                 } catch (error) {
                     out.approveDenied = String(error);
+                    out.approveDeniedCode = error.code;
                 }
                 await window.__TAURI_INTERNALS__.invoke('e2e_set_dialog_response', {open: null, confirm: true});
                 out.approved = await platform.fs.approveWorkingFolder(folder + 'approved-check');
@@ -3960,6 +3961,7 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         assert.ok(Array.isArray(outcome.history))
         assert.ok(outcome.historyAfterAdd.includes(path.join(workingFolder, 'scenario.xml')))
         assert.equal(outcome.approveDenied, 'The working folder was not approved.')
+        assert.equal(outcome.approveDeniedCode, 'not_approved')
         assert.ok(outcome.approved.endsWith('approved-check'), outcome.approved)
         assert.equal(outcome.directoryPicker, null)
         assert.equal(outcome.filterPicker, null)

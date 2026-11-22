@@ -5,7 +5,7 @@ use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 use crate::config::HistoryType;
-use crate::error::CommandResult;
+use crate::error::{CommandError, CommandResult};
 use crate::scopes::{paths_equal, resolve_workspace_path};
 use crate::state::AppState;
 
@@ -22,9 +22,11 @@ fn remember_working_folder(state: &AppState, canonical: &Path) {
 }
 
 fn canonical_directory(path: &str) -> CommandResult<PathBuf> {
-    let canonical = fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let canonical = fs::canonicalize(path)?;
     if !canonical.is_dir() {
-        return Err("The selected path is not a directory.".to_string());
+        return Err(CommandError::NotADirectory(
+            "The selected path is not a directory.".to_string(),
+        ));
     }
     Ok(canonical)
 }
@@ -65,7 +67,7 @@ pub fn pick_workspace(app: AppHandle, state: State<'_, AppState>) -> CommandResu
     #[cfg(feature = "e2e")]
     let picked = if e2e_enabled() {
         let _ = &app;
-        let mut dialog = state.e2e_dialog.lock().map_err(|e| e.to_string())?;
+        let mut dialog = state.e2e_dialog.lock()?;
         dialog.opens += 1;
         dialog.open.clone()
     } else {
@@ -86,11 +88,7 @@ pub fn pick_workspace(app: AppHandle, state: State<'_, AppState>) -> CommandResu
         return Ok(None);
     };
     let canonical = canonical_directory(&path)?;
-    state
-        .fs_scopes
-        .lock()
-        .map_err(|e| e.to_string())?
-        .grant_workspace(canonical.clone());
+    state.fs_scopes.lock()?.grant_workspace(canonical.clone());
     Ok(Some(canonical.to_string_lossy().into_owned()))
 }
 
@@ -106,7 +104,7 @@ pub fn approve_workspace(
     #[cfg(feature = "e2e")]
     let approved = if e2e_enabled() {
         let _ = &app;
-        state.e2e_dialog.lock().map_err(|e| e.to_string())?.confirm
+        state.e2e_dialog.lock()?.confirm
     } else {
         app.dialog()
             .message(format!(
@@ -136,19 +134,19 @@ pub fn approve_workspace(
         ))
         .blocking_show();
     if !approved {
-        return Err("The working folder was not approved.".to_string());
+        return Err(CommandError::NotApproved(
+            "The working folder was not approved.".to_string(),
+        ));
     }
 
-    fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
-    let canonical = fs::canonicalize(&resolved).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&resolved)?;
+    let canonical = fs::canonicalize(&resolved)?;
     if !canonical.is_dir() {
-        return Err("The selected path is not a directory.".to_string());
+        return Err(CommandError::NotADirectory(
+            "The selected path is not a directory.".to_string(),
+        ));
     }
-    state
-        .fs_scopes
-        .lock()
-        .map_err(|e| e.to_string())?
-        .grant_workspace(canonical.clone());
+    state.fs_scopes.lock()?.grant_workspace(canonical.clone());
     remember_working_folder(&state, &canonical);
     Ok(canonical.to_string_lossy().into_owned())
 }
@@ -157,12 +155,14 @@ pub fn approve_workspace(
 #[tauri::command]
 pub fn open_workspace(path: String, state: State<'_, AppState>) -> CommandResult<()> {
     let canonical = canonical_directory(&path)?;
-    let mut scopes = state.fs_scopes.lock().map_err(|e| e.to_string())?;
+    let mut scopes = state.fs_scopes.lock()?;
     if scopes.has_workspace(&canonical) {
         return Ok(());
     }
     if !history_has_workspace(&state, &canonical) {
-        return Err("The folder is not in the Configurator's recent folders.".to_string());
+        return Err(CommandError::OutsideWorkspace(
+            "The folder is not in the Configurator's recent folders.".to_string(),
+        ));
     }
     scopes.grant_workspace(canonical);
     Ok(())
@@ -182,7 +182,7 @@ pub fn pick_import_file(
         let _ = &app;
         let _ = &title;
         let _ = &extensions;
-        let mut dialog = state.e2e_dialog.lock().map_err(|e| e.to_string())?;
+        let mut dialog = state.e2e_dialog.lock()?;
         dialog.opens += 1;
         dialog.open.clone()
     } else {
@@ -215,15 +215,13 @@ pub fn pick_import_file(
     let Some(path) = picked else {
         return Ok(None);
     };
-    let canonical = fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    let canonical = fs::canonicalize(&path)?;
     if !canonical.is_file() {
-        return Err("The selected path is not a file.".to_string());
+        return Err(CommandError::NotAFile(
+            "The selected path is not a file.".to_string(),
+        ));
     }
-    state
-        .fs_scopes
-        .lock()
-        .map_err(|e| e.to_string())?
-        .grant_file(canonical.clone());
+    state.fs_scopes.lock()?.grant_file(canonical.clone());
     Ok(Some(canonical.to_string_lossy().into_owned()))
 }
 
@@ -237,9 +235,11 @@ pub fn e2e_set_dialog_response(
     state: State<'_, AppState>,
 ) -> CommandResult<()> {
     if !e2e_enabled() {
-        return Err("E2E grants are disabled.".to_string());
+        return Err(CommandError::E2eDisabled(
+            "E2E grants are disabled.".to_string(),
+        ));
     }
-    let mut dialog = state.e2e_dialog.lock().map_err(|e| e.to_string())?;
+    let mut dialog = state.e2e_dialog.lock()?;
     dialog.open = open;
     dialog.confirm = confirm;
     Ok(())
@@ -250,9 +250,11 @@ pub fn e2e_set_dialog_response(
 #[tauri::command]
 pub fn e2e_dialog_open_count(state: State<'_, AppState>) -> CommandResult<u64> {
     if !e2e_enabled() {
-        return Err("E2E grants are disabled.".to_string());
+        return Err(CommandError::E2eDisabled(
+            "E2E grants are disabled.".to_string(),
+        ));
     }
-    Ok(state.e2e_dialog.lock().map_err(|e| e.to_string())?.opens)
+    Ok(state.e2e_dialog.lock()?.opens)
 }
 
 /// Test hook used by the WebDriver suite. It is inert unless the application
@@ -261,16 +263,14 @@ pub fn e2e_dialog_open_count(state: State<'_, AppState>) -> CommandResult<u64> {
 #[tauri::command]
 pub fn e2e_grant_workspace(path: String, state: State<'_, AppState>) -> CommandResult<String> {
     if !e2e_enabled() {
-        return Err("E2E grants are disabled.".to_string());
+        return Err(CommandError::E2eDisabled(
+            "E2E grants are disabled.".to_string(),
+        ));
     }
     let resolved = resolve_workspace_path(Path::new(&path))?;
-    fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
-    let canonical = fs::canonicalize(&resolved).map_err(|e| e.to_string())?;
-    state
-        .fs_scopes
-        .lock()
-        .map_err(|e| e.to_string())?
-        .grant_workspace(canonical.clone());
+    fs::create_dir_all(&resolved)?;
+    let canonical = fs::canonicalize(&resolved)?;
+    state.fs_scopes.lock()?.grant_workspace(canonical.clone());
     remember_working_folder(&state, &canonical);
     Ok(canonical.to_string_lossy().into_owned())
 }
@@ -281,22 +281,22 @@ pub fn e2e_grant_workspace(path: String, state: State<'_, AppState>) -> CommandR
 #[tauri::command]
 pub fn e2e_grant_file(path: String, state: State<'_, AppState>) -> CommandResult<String> {
     if !e2e_enabled() {
-        return Err("E2E grants are disabled.".to_string());
+        return Err(CommandError::E2eDisabled(
+            "E2E grants are disabled.".to_string(),
+        ));
     }
-    let canonical = fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    let canonical = fs::canonicalize(&path)?;
     if !canonical.is_file() {
-        return Err("The selected path is not a file.".to_string());
+        return Err(CommandError::NotAFile(
+            "The selected path is not a file.".to_string(),
+        ));
     }
-    state
-        .fs_scopes
-        .lock()
-        .map_err(|e| e.to_string())?
-        .grant_file(canonical.clone());
+    state.fs_scopes.lock()?.grant_file(canonical.clone());
     Ok(canonical.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
-pub fn get_home() -> Result<String, ()> {
+pub fn get_home() -> CommandResult<String> {
     match dirs::home_dir() {
         None => Ok(String::new()),
         Some(path) => Ok(path.to_string_lossy().into_owned()),
