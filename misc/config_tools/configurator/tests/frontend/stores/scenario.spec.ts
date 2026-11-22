@@ -353,6 +353,28 @@ describe('scenario editing guards', () => {
 })
 
 describe('asynchronous engine results', () => {
+    it('counts pending Board and Scenario loads until each settles', async () => {
+        const store = useScenarioStore()
+        const board = deferred<string>()
+        const scenario = deferred<string>()
+        platform.fs.readText = vi.fn((path: string) =>
+            path.endsWith('.board.xml') ? board.promise : scenario.promise)
+        engine.loadBoard = vi.fn(async () => ({
+            scenarioJSONSchema: {},
+            boardInfo: {name: 'b', content: '<b/>', CAT_INFO: [], BIOS_INFO: '', BASE_BOARD_INFO: ''},
+        }))
+
+        const boardLoad = store.loadBoardFromFile('/work/x.board.xml')
+        const scenarioLoad = store.loadFromFile('/work/scenario.xml')
+        expect(store.pendingLoads).toBe(2)
+        board.resolve('<board/>')
+        await boardLoad
+        expect(store.pendingLoads).toBe(1)
+        scenario.reject(new Error('read failed'))
+        await expect(scenarioLoad).rejects.toThrow('read failed')
+        expect(store.pendingLoads).toBe(0)
+    })
+
     it('drops a save whose workspace was reset before the engine populated defaults', async () => {
         const store = useScenarioStore()
         const populated = deferred<any>()

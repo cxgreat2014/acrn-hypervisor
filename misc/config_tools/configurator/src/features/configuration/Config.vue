@@ -106,6 +106,7 @@
       </div>
     </b-accordion-item>
   </b-accordion>
+  <BusyOverlay v-if="busyMessage" :message="busyMessage" :blocking="saving" />
 </template>
 
 <script>
@@ -114,6 +115,7 @@ import { Icon } from '@vicons/utils'
 import { AngleLeft } from '@vicons/fa'
 import { mapStores } from 'pinia'
 import Banner from '../../components/common/Banner.vue'
+import BusyOverlay from '../../components/common/BusyOverlay.vue'
 import Board from './board/Board.vue'
 import Scenario from './scenario/Scenario.vue'
 import TabBox from './editor/TabBox.vue'
@@ -127,7 +129,17 @@ import { useValidationStore } from '../../stores/validation'
 
 export default {
   name: 'Config',
-  components: { SaveScenario, ConfigForm, TabBox, Scenario, Icon, Board, Banner, AngleLeft },
+  components: {
+    SaveScenario,
+    ConfigForm,
+    TabBox,
+    Scenario,
+    Icon,
+    Board,
+    Banner,
+    AngleLeft,
+    BusyOverlay,
+  },
   props: {
     WorkingFolder: { type: String },
     isNewConfig: { type: String },
@@ -182,6 +194,15 @@ export default {
     },
     scenarioHaveData() {
       return !_.isEmpty(this.scenario)
+    },
+    busyMessage() {
+      if (this.saving) {
+        return 'Saving the scenario and generating configuration files…'
+      }
+      if (this.scenarioStore.pendingLoads > 0) {
+        return 'Loading the configuration…'
+      }
+      return ''
     },
     boardHaveData() {
       return !_.isEmpty(this.board)

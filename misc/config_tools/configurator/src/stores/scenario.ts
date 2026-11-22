@@ -75,6 +75,8 @@ export const useScenarioStore = defineStore('scenario', {
     userEditRevision: 0,
     // True while the save pipeline owns the document.
     saving: false,
+    // Board/Scenario file loads waiting for the engine worker.
+    pendingLoads: 0,
     // Stable, non-serialized identity for the next newly created VM.
     nextVmUid: 1,
   }),
@@ -206,6 +208,7 @@ export const useScenarioStore = defineStore('scenario', {
       isSelected: () => boolean = () => true
     ): Promise<LoadBoardResult | null> {
       const revision = ++this.revision
+      this.pendingLoads++
       try {
         const xml = await this.$platform.fs.readText(path)
         if (revision !== this.revision || !isSelected()) {
@@ -225,6 +228,8 @@ export const useScenarioStore = defineStore('scenario', {
           return null
         }
         throw error
+      } finally {
+        this.pendingLoads--
       }
     },
     async loadFromFile(
@@ -232,6 +237,7 @@ export const useScenarioStore = defineStore('scenario', {
       isSelected: () => boolean = () => true
     ): Promise<ScenarioDoc | null> {
       const revision = ++this.revision
+      this.pendingLoads++
       try {
         const xml = await this.$platform.fs.readText(path)
         if (revision !== this.revision || !isSelected()) {
@@ -257,6 +263,8 @@ export const useScenarioStore = defineStore('scenario', {
           return null
         }
         throw error
+      } finally {
+        this.pendingLoads--
       }
       await this.validateCurrent()
       return this.doc

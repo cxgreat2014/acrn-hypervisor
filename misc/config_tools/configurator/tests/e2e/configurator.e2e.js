@@ -3985,6 +3985,69 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         assert.ok(outcome.home.length > 0)
     })
 
+    test('keeps the page responsive behind the save overlay while the worker saves', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'nuc11tnbi5' && item.scenario === 'shared')
+        const folder = await stageFixture(temporaryRoot, historyDirectory, fixture)
+        await backToWelcome(driver)
+        await openWorkingFolder(driver)
+        await waitUntil(async () => (await driver.findElements('.engine-busy-overlay')).length === 0, {
+            message: 'the loading overlay to close'
+        })
+        const startedAt = Date.now()
+        await driver.executeScript(`
+            const button = Array.from(document.querySelectorAll('button'))
+                .find(item => item.textContent.includes('Save Scenario and Launch Scripts'));
+            button.scrollIntoView({block: 'center'});
+            button.click();
+        `)
+        // Each probe is a WebDriver script that runs on the page's main
+        // thread. With the engine in the page, a probe issued during the
+        // save waited for the whole Python call (more than a second).
+        const busyProbes = []
+        let finished = null
+        while (Date.now() - startedAt < 60000) {
+            const probeStartedAt = Date.now()
+            const state = await driver.executeScript(`
+                const overlay = document.querySelector('.engine-busy-overlay');
+                const pinia = document.querySelector('#app').__vue_app__.config.globalProperties.$pinia;
+                return {
+                    overlay: Boolean(overlay),
+                    blocking: Boolean(overlay) && getComputedStyle(overlay).pointerEvents !== 'none',
+                    message: overlay ? overlay.textContent.trim() : '',
+                    saving: pinia.state.value.scenario.saving,
+                    result: document.querySelectorAll('.modal.show').length > 0,
+                };
+            `)
+            const roundTripMs = Date.now() - probeStartedAt
+            if (state.overlay && state.saving) {
+                busyProbes.push({...state, roundTripMs})
+            }
+            if (state.result) {
+                finished = state
+                break
+            }
+            await new Promise(resolve => setTimeout(resolve, 25))
+        }
+        const saveMs = Date.now() - startedAt
+        const slowestProbeMs = Math.max(...busyProbes.map(probe => probe.roundTripMs))
+        console.log(`Native save in the engine worker: ${saveMs} ms; ` +
+            `${busyProbes.length} page probes answered during the save, slowest ${slowestProbeMs} ms`)
+        assert.ok(finished, `the save must finish within 60 s (${busyProbes.length} probes)`)
+        assert.ok(busyProbes.length >= 3,
+            `the page must answer while the save runs: ${JSON.stringify(busyProbes)}`)
+        assert.ok(busyProbes.every(probe => probe.blocking),
+            'the save overlay must block pointer input to the editor')
+        assert.equal(busyProbes[0].message, 'Saving the scenario and generating configuration files…')
+        assert.ok(slowestProbeMs < 1000,
+            `page probes must not wait for the engine: ${JSON.stringify(busyProbes)}`)
+        assert.ok((await driver.bodyText()).includes('All files successfully saved'))
+        assert.equal((await driver.findElements('.engine-busy-overlay')).length, 0,
+            'the overlay must close when the save result is shown')
+        await fs.access(path.join(folder, 'config_summary.rst'))
+        await closeVisibleModal(driver)
+    })
+
     // Keep the window-state test last: minimizing changes the native window
     // state and has occasionally destabilized the WebDriver session for later
     // tests. Running it last confines any such flake to the end of the suite.
