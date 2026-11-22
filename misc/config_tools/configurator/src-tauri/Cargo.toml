@@ -33,3 +33,5 @@ default = ["custom-protocol"]
 # this feature is used used for production builds where `frontendDist` points to the filesystem
 # DO NOT remove this
 custom-protocol = ["tauri/custom-protocol"]
+# Test-only IPC hooks used by the WebDriver suites. Never enable this for release packages.
+e2e = []

@@ -9,6 +9,7 @@ use crate::error::CommandResult;
 use crate::scopes::{paths_equal, resolve_workspace_path};
 use crate::state::AppState;
 
+#[cfg(feature = "e2e")]
 fn e2e_enabled() -> bool {
     std::env::var("ACRN_CONFIGURATOR_E2E").as_deref() == Ok("1")
 }
@@ -61,7 +62,9 @@ pub fn history_allows_file(state: &AppState, canonical: &Path) -> bool {
 /// its direct children.
 #[tauri::command]
 pub fn pick_workspace(app: AppHandle, state: State<'_, AppState>) -> CommandResult<Option<String>> {
+    #[cfg(feature = "e2e")]
     let picked = if e2e_enabled() {
+        let _ = &app;
         let mut dialog = state.e2e_dialog.lock().map_err(|e| e.to_string())?;
         dialog.opens += 1;
         dialog.open.clone()
@@ -72,6 +75,13 @@ pub fn pick_workspace(app: AppHandle, state: State<'_, AppState>) -> CommandResu
             .and_then(|path| path.into_path().ok())
             .map(|path| path.to_string_lossy().into_owned())
     };
+    #[cfg(not(feature = "e2e"))]
+    let picked = app
+        .dialog()
+        .file()
+        .blocking_pick_folder()
+        .and_then(|path| path.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned());
     let Some(path) = picked else {
         return Ok(None);
     };
@@ -93,7 +103,9 @@ pub fn approve_workspace(
     state: State<'_, AppState>,
 ) -> CommandResult<String> {
     let resolved = resolve_workspace_path(Path::new(&path))?;
+    #[cfg(feature = "e2e")]
     let approved = if e2e_enabled() {
+        let _ = &app;
         state.e2e_dialog.lock().map_err(|e| e.to_string())?.confirm
     } else {
         app.dialog()
@@ -109,6 +121,20 @@ pub fn approve_workspace(
             ))
             .blocking_show()
     };
+    #[cfg(not(feature = "e2e"))]
+    let approved = app
+        .dialog()
+        .message(format!(
+            "Allow ACRN Configurator to read and write configuration files\n\
+             directly inside this folder?\n\n{}",
+            resolved.display()
+        ))
+        .title("Use This Folder")
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Use This Folder".to_string(),
+            "Cancel".to_string(),
+        ))
+        .blocking_show();
     if !approved {
         return Err("The working folder was not approved.".to_string());
     }
@@ -151,11 +177,29 @@ pub fn pick_import_file(
     title: Option<String>,
     extensions: Option<Vec<String>>,
 ) -> CommandResult<Option<String>> {
+    #[cfg(feature = "e2e")]
     let picked = if e2e_enabled() {
+        let _ = &app;
+        let _ = &title;
+        let _ = &extensions;
         let mut dialog = state.e2e_dialog.lock().map_err(|e| e.to_string())?;
         dialog.opens += 1;
         dialog.open.clone()
     } else {
+        let extensions = extensions.unwrap_or_else(|| vec!["xml".to_string()]);
+        let mut builder = app.dialog().file();
+        if let Some(title) = title {
+            builder = builder.set_title(title);
+        }
+        let extension_refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
+        builder = builder.add_filter("Configurator files", &extension_refs);
+        builder
+            .blocking_pick_file()
+            .and_then(|path| path.into_path().ok())
+            .map(|path| path.to_string_lossy().into_owned())
+    };
+    #[cfg(not(feature = "e2e"))]
+    let picked = {
         let extensions = extensions.unwrap_or_else(|| vec!["xml".to_string()]);
         let mut builder = app.dialog().file();
         if let Some(title) = title {
@@ -185,6 +229,7 @@ pub fn pick_import_file(
 
 /// Test hook used by the WebDriver suite. It is inert unless the application
 /// was started with ACRN_CONFIGURATOR_E2E=1.
+#[cfg(feature = "e2e")]
 #[tauri::command]
 pub fn e2e_set_dialog_response(
     open: Option<String>,
@@ -201,6 +246,7 @@ pub fn e2e_set_dialog_response(
 }
 
 /// Test hook used by the WebDriver suite to observe picker invocations.
+#[cfg(feature = "e2e")]
 #[tauri::command]
 pub fn e2e_dialog_open_count(state: State<'_, AppState>) -> CommandResult<u64> {
     if !e2e_enabled() {
@@ -211,6 +257,7 @@ pub fn e2e_dialog_open_count(state: State<'_, AppState>) -> CommandResult<u64> {
 
 /// Test hook used by the WebDriver suite. It is inert unless the application
 /// was started with ACRN_CONFIGURATOR_E2E=1.
+#[cfg(feature = "e2e")]
 #[tauri::command]
 pub fn e2e_grant_workspace(path: String, state: State<'_, AppState>) -> CommandResult<String> {
     if !e2e_enabled() {
@@ -230,6 +277,7 @@ pub fn e2e_grant_workspace(path: String, state: State<'_, AppState>) -> CommandR
 
 /// Test hook used by the WebDriver suite. It is inert unless the application
 /// was started with ACRN_CONFIGURATOR_E2E=1.
+#[cfg(feature = "e2e")]
 #[tauri::command]
 pub fn e2e_grant_file(path: String, state: State<'_, AppState>) -> CommandResult<String> {
     if !e2e_enabled() {

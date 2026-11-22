@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use crate::config::UserConfig;
 use crate::scopes::FsScopes;
 
+#[cfg(feature = "e2e")]
 #[derive(Debug, Default)]
 pub struct E2eDialogState {
     pub open: Option<String>,
@@ -14,6 +15,7 @@ pub struct E2eDialogState {
 pub struct AppState {
     pub config: Mutex<UserConfig>,
     pub fs_scopes: Mutex<FsScopes>,
+    #[cfg(feature = "e2e")]
     pub e2e_dialog: Mutex<E2eDialogState>,
 }
 
@@ -22,6 +24,7 @@ impl AppState {
         Self {
             config: Mutex::new(UserConfig::new()),
             fs_scopes: Mutex::new(FsScopes::default()),
+            #[cfg(feature = "e2e")]
             e2e_dialog: Mutex::new(E2eDialogState::default()),
         }
     }

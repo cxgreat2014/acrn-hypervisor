@@ -94,6 +94,7 @@ mod tests {
         let state = Arc::new(AppState {
             config: Mutex::new(UserConfig::init(config_path)),
             fs_scopes: Mutex::new(crate::scopes::FsScopes::default()),
+            #[cfg(feature = "e2e")]
             e2e_dialog: Mutex::new(crate::state::E2eDialogState::default()),
         });
 
