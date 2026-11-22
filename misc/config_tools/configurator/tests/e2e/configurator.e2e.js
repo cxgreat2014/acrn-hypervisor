@@ -2719,36 +2719,6 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         await closeVisibleModal(driver)
     })
 
-    test('minimizes and restores the native window without developer tools', async () => {
-        await backToWelcome(driver)
-        const controls = await driver.findElements('.controlButtons > *')
-        // Release packages hide the developer-tools button.
-        assert.equal(controls.length, 3)
-        const devtoolsResult = await driver.executeScript(`
-            return window.__TAURI_INTERNALS__.invoke('open_devtools')
-                .then(() => 'no-op', error => String(error));
-        `)
-        assert.equal(devtoolsResult, 'no-op',
-            'the release devtools command must be a harmless no-op')
-        await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[0].click();
-        `)
-        await new Promise(resolve => setTimeout(resolve, 500))
-        await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[1].click();
-        `)
-        await new Promise(resolve => setTimeout(resolve, 500))
-        await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[1].click();
-        `)
-        await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
-            message: 'the application to remain responsive after minimizing and restoring'
-        })
-        // Give the window manager a moment to settle before the next WebDriver
-        // session interacts with native dialogs.
-        await new Promise(resolve => setTimeout(resolve, 1000))
-    })
-
     test('selects non-default recent working folders and scenarios', async () => {
         const shared = bundledFixtures.find(fixture =>
             fixture.board === 'nuc11tnbi5' && fixture.scenario === 'shared')
@@ -3858,5 +3828,35 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         assert.equal(outcome.openDevtools, 'resolved',
             'the developer-tools command stays registered as a release no-op')
         assert.ok(outcome.home.length > 0)
+    })
+
+    // Keep the window-state test last: minimizing changes the native window
+    // state and has occasionally destabilized the WebDriver session for later
+    // tests. Running it last confines any such flake to the end of the suite.
+    test('minimizes and restores the native window without developer tools', async () => {
+        await backToWelcome(driver)
+        const controls = await driver.findElements('.controlButtons > *')
+        // Release packages hide the developer-tools button.
+        assert.equal(controls.length, 3)
+        const devtoolsResult = await driver.executeScript(`
+            return window.__TAURI_INTERNALS__.invoke('open_devtools')
+                .then(() => 'no-op', error => String(error));
+        `)
+        assert.equal(devtoolsResult, 'no-op',
+            'the release devtools command must be a harmless no-op')
+        await driver.executeScript(`
+            document.querySelectorAll('.controlButtons > *')[0].click();
+        `)
+        await new Promise(resolve => setTimeout(resolve, 500))
+        await driver.executeScript(`
+            document.querySelectorAll('.controlButtons > *')[1].click();
+        `)
+        await new Promise(resolve => setTimeout(resolve, 500))
+        await driver.executeScript(`
+            document.querySelectorAll('.controlButtons > *')[1].click();
+        `)
+        await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
+            message: 'the application to remain responsive after minimizing and restoring'
+        })
     })
 })
