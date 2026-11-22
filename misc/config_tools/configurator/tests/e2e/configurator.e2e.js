@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {after, before, describe, test as nodeTest} from 'node:test'
 import {fileURLToPath} from 'node:url'
+import {createShardFilter} from './shard.js'
 import {waitUntil as rawWaitUntil, WebDriverClient} from './webdriver.js'
 
 const E2E_TIMEOUT_SCALE = Math.max(
@@ -25,14 +26,19 @@ function waitUntil(callback, options = {}) {
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 // Node's --test-shard only shards files. Give each worker process a subset of
-// this suite's tests so independent Tauri applications can run concurrently.
+// this suite's tests so independent Tauri applications can run concurrently;
+// see shard.js for the duration-balanced plan and its round-robin fallback.
 const E2E_SHARD = Number.parseInt(process.env.E2E_SHARD || '0', 10)
 const E2E_SHARDS = Math.max(1, Number.parseInt(process.env.E2E_SHARDS || '1', 10))
-let testOrdinal = 0
+const inThisShard = createShardFilter({
+    shard: E2E_SHARD,
+    shards: E2E_SHARDS,
+    planFile: process.env.E2E_SHARD_PLAN,
+    manifestFile: process.env.E2E_SHARD_MANIFEST,
+})
 
 function test(name, optionsOrFn, fn) {
-    const ordinal = testOrdinal++
-    if (E2E_SHARDS > 1 && ordinal % E2E_SHARDS !== E2E_SHARD) {
+    if (!inThisShard(name)) {
         return
     }
     if (typeof optionsOrFn === 'function') {
