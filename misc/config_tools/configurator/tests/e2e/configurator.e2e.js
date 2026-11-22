@@ -7,7 +7,17 @@ import os from 'node:os'
 import path from 'node:path'
 import {after, before, describe, test as nodeTest} from 'node:test'
 import {fileURLToPath} from 'node:url'
-import {waitUntil, WebDriverClient} from './webdriver.js'
+import {waitUntil as rawWaitUntil, WebDriverClient} from './webdriver.js'
+
+const E2E_TIMEOUT_SCALE = Math.max(
+    1, Number.parseFloat(process.env.E2E_TIMEOUT_SCALE || '1') || 1)
+
+function waitUntil(callback, options = {}) {
+    return rawWaitUntil(callback, {
+        ...options,
+        timeout: (options.timeout ?? 30000) * E2E_TIMEOUT_SCALE,
+    })
+}
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -1013,7 +1023,6 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 HOME: home,
                 XDG_CONFIG_HOME: configHome,
                 DISPLAY: process.env.DISPLAY || ':0',
-                WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY || 'wayland-0'
             },
             stdio: ['ignore', 'pipe', 'pipe']
         })
