@@ -7,6 +7,7 @@ import os
 import shutil
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 import requests
@@ -82,31 +83,44 @@ def install(library_name, library_install, config_root, destination_root):
             if not expected_sha256:
                 raise RuntimeError(f'download: {download_from} has no sha256 digest')
 
-            temporary_path = None
-            try:
-                with requests.get(download_from, stream=True, timeout=(10, 30)) as r:
-                    r.raise_for_status()
-                    # Decode transport encoding before writing, otherwise a
-                    # gzip-encoded response is stored as compressed bytes.
-                    r.raw.decode_content = True
-                    content_length = r.headers.get('Content-Length')
-                    total_length = int(content_length) if content_length is not None else None
-                    destination_dir = os.path.dirname(os.path.abspath(download_to))
-                    with tempfile.NamedTemporaryFile(
-                            mode='wb', dir=destination_dir, prefix='.download-', delete=False) as output:
-                        temporary_path = output.name
-                        with tqdm.wrapattr(r.raw, 'read', total=total_length, desc='') as raw:
-                            shutil.copyfileobj(raw, output)
-                actual_sha256 = sha256_file(temporary_path)
-                if actual_sha256 != expected_sha256.lower():
-                    raise RuntimeError(
-                        f'download: {download_from} checksum mismatch: '
-                        f'expected {expected_sha256}, got {actual_sha256}')
-                os.replace(temporary_path, download_to)
-            except Exception:
-                if temporary_path is not None and os.path.isfile(temporary_path):
-                    os.remove(temporary_path)
-                raise
+            attempts = 3
+            for attempt in range(attempts):
+                temporary_path = None
+                try:
+                    with requests.get(
+                            download_from, stream=True, timeout=(30, 300)) as r:
+                        r.raise_for_status()
+                        # Decode transport encoding before writing, otherwise a
+                        # gzip-encoded response is stored as compressed bytes.
+                        r.raw.decode_content = True
+                        content_length = r.headers.get('Content-Length')
+                        total_length = int(content_length) if content_length is not None else None
+                        destination_dir = os.path.dirname(os.path.abspath(download_to))
+                        with tempfile.NamedTemporaryFile(
+                                mode='wb', dir=destination_dir, prefix='.download-', delete=False) as output:
+                            temporary_path = output.name
+                            with tqdm.wrapattr(r.raw, 'read', total=total_length, desc='') as raw:
+                                shutil.copyfileobj(raw, output)
+                    actual_sha256 = sha256_file(temporary_path)
+                    if actual_sha256 != expected_sha256.lower():
+                        raise RuntimeError(
+                            f'download: {download_from} checksum mismatch: '
+                            f'expected {expected_sha256}, got {actual_sha256}')
+                    os.replace(temporary_path, download_to)
+                    break
+                except (requests.RequestException, OSError):
+                    if temporary_path is not None and os.path.isfile(temporary_path):
+                        os.remove(temporary_path)
+                    if attempt + 1 == attempts:
+                        raise
+                    print(
+                        f'download: {download_from} failed (attempt {attempt + 1}/{attempts}); '
+                        'retrying')
+                    time.sleep(2 ** attempt)
+                except Exception:
+                    if temporary_path is not None and os.path.isfile(temporary_path):
+                        os.remove(temporary_path)
+                    raise
             print(f'download: {download_to} success')
         elif step_type == 'extract':
             tar_file = resolve_path(destination_root, step['from'])

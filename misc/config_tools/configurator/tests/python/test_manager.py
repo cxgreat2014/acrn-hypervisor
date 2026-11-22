@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import requests
+
 
 MANAGER_PATH = Path(__file__).resolve().parents[2] / 'scripts' / 'third_party_manager.py'
 SPEC = importlib.util.spec_from_file_location('configurator_third_party_manager', MANAGER_PATH)
@@ -97,7 +99,7 @@ class ManagerDownloadTests(ManagerTestCase):
         with mock.patch.object(manager.requests, 'get', return_value=response) as request:
             self.install_library(steps)
         request.assert_called_once_with(
-            'https://example.invalid/library.whl', stream=True, timeout=(10, 30))
+            'https://example.invalid/library.whl', stream=True, timeout=(30, 300))
 
     def test_download_without_content_length_succeeds(self):
         local_source = self.config_root / 'local.whl'
@@ -120,6 +122,22 @@ class ManagerDownloadTests(ManagerTestCase):
         self.assertEqual(self.destination.read_bytes(), WHEEL_CONTENT)
         self.assertEqual((self.destination_root / 'copied.whl').read_bytes(), b'local wheel')
         self.assertTrue(raw.decode_content)
+
+    def test_transient_download_failure_is_retried(self):
+        steps = [{
+            'type': 'download',
+            'from': 'https://example.invalid/library.whl',
+            'to': 'library.whl',
+            'sha256': WHEEL_SHA256,
+        }]
+        with mock.patch.object(
+                manager.requests, 'get',
+                side_effect=[requests.ConnectionError('reset'), FakeResponse(body=WHEEL_CONTENT)]) as request, \
+                mock.patch.object(manager.time, 'sleep'):
+            self.install_library(steps)
+
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(self.destination.read_bytes(), WHEEL_CONTENT)
 
     def test_http_error_preserves_existing_library(self):
         self.destination_root.mkdir(parents=True)
