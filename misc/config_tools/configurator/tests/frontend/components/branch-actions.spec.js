@@ -284,18 +284,18 @@ describe('Config board summary and VM actions', () => {
         expect(context.showFlag).toBe(false)
     })
 
-    it('switches tabs and adds VMs without a mounted form', () => {
-        const setActiveVm = vi.fn()
-        const addVm = vi.fn()
+    it('switches tabs and adds VMs without a mounted form', async () => {
+        const setActiveVm = vi.fn(() => Promise.resolve())
+        const addVm = vi.fn(() => Promise.resolve(3))
         const validateCurrent = vi.fn(() => Promise.resolve(null))
         const context = {
             $refs: {},
             scenarioStore: {setActiveVm, addVm, validateCurrent}
         }
 
-        Config.methods.switchTab.call(context, 2)
+        await Config.methods.switchTab.call(context, 2)
         expect(setActiveVm).toHaveBeenCalledWith(2)
-        Config.methods.addVM.call(context, 'POST_LAUNCHED_VM')
+        await Config.methods.addVM.call(context, 'POST_LAUNCHED_VM')
         expect(addVm).toHaveBeenCalledWith('POST_LAUNCHED_VM')
         expect(validateCurrent).toHaveBeenCalled()
     })

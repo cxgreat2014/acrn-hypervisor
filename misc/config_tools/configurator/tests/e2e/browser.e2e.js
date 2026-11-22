@@ -191,7 +191,7 @@ async function saveScenarioAndWait(driver) {
     await clickByText(driver, 'button', 'Save Scenario and Launch Scripts')
     await waitUntil(async () =>
         (await driver.findElements('.modal.show')).length > 0 ||
-        (await driver.alertText()) !== null, {timeout: 180000, message: 'save result'})
+        (await driver.alertText()) !== null, {timeout: 60000, message: 'save result'})
     assert.equal(await driver.alertText(), null, 'Saving must not raise an alert')
     const text = await waitForModal(driver)
     await closeModal(driver)
@@ -1327,7 +1327,7 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             vm.cpu_affinity = null;
             // Changing the active VM remounts ConfigForm, which mounts the
             // CPU-affinity field against the now-empty document value.
-            store.setActiveVm(vm['@id']);
+            await store.setActiveVm(vm['@id']);
             return {found: true, name: vm.name};
         `)
         assert.equal(changed.found, true, 'the scenario must contain a post-launched VM')
@@ -1816,17 +1816,37 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                     PCIDevsConfiguration: {properties: {pci_dev: {items: {}}}},
                 }}}};
                 store.activeVmId = -1;
-                store.updateLoadSchema();
+                await store.updateLoadSchema();
                 store.activeVmId = 0;
                 engine.deriveSchema = () => ['new-device'];
-                store.updateLoadSchema();
+                await store.updateLoadSchema();
                 out.loadedPci = JSON.parse(JSON.stringify(store.schemas.PreLaunchedVM
                     .BasicConfigType.definitions.PCIDevsConfiguration.properties.pci_dev.items.enum));
+                // A Board replaced while the worker derives the PCI list
+                // discards that list and the tab switch that asked for it.
+                let releaseDerive;
+                engine.deriveSchema = () => new Promise(resolve => {
+                    releaseDerive = () => resolve(['stale-device']);
+                });
+                const boardBeforeSwitch = store.board;
+                store.activeVmId = -1;
+                const staleSwitch = store.setActiveVm(0);
+                store.board = {content: '<other/>', CAT_INFO: []};
+                releaseDerive();
+                await staleSwitch;
+                out.staleDerive = {
+                    activeVmId: store.activeVmId,
+                    devices: JSON.parse(JSON.stringify(store.schemas.PreLaunchedVM.BasicConfigType
+                        .definitions.PCIDevsConfiguration.properties.pci_dev.items.enum)),
+                };
+                store.board = boardBeforeSwitch;
+                store.activeVmId = 0;
+                engine.deriveSchema = () => ['new-device'];
                 store.schemas = {};
-                store.updateLoadSchema();
+                await store.updateLoadSchema();
                 out.schemasWithoutPreLaunched = JSON.parse(JSON.stringify(store.schemas));
                 store.schemas = {PreLaunchedVM: {}};
-                store.updateLoadSchema();
+                await store.updateLoadSchema();
                 out.schemasWithoutPciItems = JSON.parse(JSON.stringify(store.schemas));
                 store.schemas = null;
                 store.updateActivePciSchema();
@@ -1962,20 +1982,33 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                 };
 
                 store.doc = null;
-                out.addWithoutDoc = store.addVm('PRE_LAUNCHED_VM');
+                out.addWithoutDoc = await store.addVm('PRE_LAUNCHED_VM');
                 store.doc = {hv: {}};
                 store.schemas = {PreLaunchedVM: {}, PostLaunchedVM: {}, ServiceVM: {}};
                 store.board = {content: '<x/>', CAT_INFO: []};
                 engine.deriveSchema = () => [];
-                out.addToMissingList = store.addVm('PRE_LAUNCHED_VM');
+                out.addToMissingList = await store.addVm('PRE_LAUNCHED_VM');
                 store.doc = {hv: {}, vm: [
                     {name: 'VM5', '@id': 2, load_order: 'PRE_LAUNCHED_VM', uid: 1},
                 ]};
-                out.addedIds = store.addVm('POST_LAUNCHED_VM');
+                out.addedIds = await store.addVm('POST_LAUNCHED_VM');
                 out.addedNames = store.doc.vm.map(vm => vm.name);
                 store.doc = {hv: {}, vm: [{name: 'SVC', '@id': 0, load_order: 'SERVICE_VM', uid: 1}]};
-                store.addVm('POST_LAUNCHED_VM');
+                await store.addVm('POST_LAUNCHED_VM');
                 out.serviceCount = store.doc.vm.filter(vm => vm.load_order === 'SERVICE_VM').length;
+                // Replacing the document while the worker derives the PCI
+                // list abandons the addition.
+                let releaseAddDerive;
+                engine.deriveSchema = () => new Promise(resolve => {
+                    releaseAddDerive = () => resolve([]);
+                });
+                const addingTo = {hv: {}, vm: []};
+                store.doc = addingTo;
+                const abandonedAdd = store.addVm('PRE_LAUNCHED_VM');
+                store.doc = {hv: {}, vm: []};
+                releaseAddDerive();
+                out.abandonedAdd = {id: await abandonedAdd, added: addingTo.vm.length};
+                engine.deriveSchema = () => [];
 
                 store.doc = null;
                 out.removeWithoutDoc = store.removeVm(0);
@@ -2042,62 +2075,61 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                 const client = engine.client;
                 const savedClient = {
                     request: client.request,
-                    runtimeProvider: client.runtimeProvider,
+                    send: client.send,
                 };
                 try {
-                const protocolAttempt = (method, payload, runtimeError) => {
-                    client.runtimeProvider = () => {
-                        throw runtimeError;
-                    };
+                const failWith = (runtimeError) => {
+                    client.send = message => client.settle({
+                        id: message.id, ok: false, error: runtimeError,
+                    });
+                };
+                const protocolAttempt = async (method, payload, runtimeError) => {
+                    failWith(runtimeError);
                     try {
-                        method(payload);
+                        await method(payload);
                         return 'resolved';
                     } catch (error) {
                         return {kind: error.kind, message: error.message};
                     }
                 };
-                out.protocolIo = protocolAttempt(
+                out.protocolIo = await protocolAttempt(
                     payload => client.request('loadBoard', payload),
                     {board: 'x', path: 'p'},
                     new Error('IOError: disk'));
-                out.protocolRuntime = protocolAttempt(
+                out.protocolRuntime = await protocolAttempt(
                     payload => client.request('loadScenario', payload),
                     {scenario: 'x'},
                     new Error('plain failure'));
-                out.protocolString = protocolAttempt(
+                out.protocolString = await protocolAttempt(
                     payload => client.request('loadScenario', payload),
                     {scenario: 'x'},
                     'string failure');
-                out.protocolValidation = protocolAttempt(
+                out.protocolValidation = await protocolAttempt(
                     payload => client.request('validateScenario', payload),
                     {boardXml: 'x', scenarioXml: 'y'},
                     new Error('plain validation'));
-                out.protocolStructure = protocolAttempt(
+                out.protocolStructure = await protocolAttempt(
                     payload => client.request('validateBoardStructure', payload),
                     {scenario: 'x'},
                     new Error('plain structure'));
                 let engineError;
                 try {
-                    client.runtimeProvider = () => {
-                        throw new Error('IOError: first');
-                    };
-                    client.request('loadBoard', {board: 'x', path: 'p'});
+                    failWith(new Error('IOError: first'));
+                    await client.request('loadBoard', {board: 'x', path: 'p'});
                 } catch (error) {
                     engineError = error;
                 }
-                client.runtimeProvider = () => {
-                    throw engineError;
-                };
+                failWith(engineError);
                 try {
-                    client.request('loadBoard', {board: 'x', path: 'p'});
+                    await client.request('loadBoard', {board: 'x', path: 'p'});
                 } catch (error) {
                     out.protocolPassthrough = error === engineError;
                 }
-                client.request = () => ({});
-                out.loadScenarioUnwrapped = savedEngine.loadScenario.call(engine, {xml: 'x'});
+                client.request = async () => ({});
+                out.loadScenarioUnwrapped = await savedEngine.loadScenario.call(engine, {xml: 'x'});
                 } finally {
                     client.request = savedClient.request;
-                    client.runtimeProvider = savedClient.runtimeProvider;
+                    client.send = savedClient.send;
                 }
 
                 const emptyScenario = {
@@ -2108,8 +2140,8 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                     engine.populateDefaults = async () => ({
                         json: {'acrn-config': JSON.parse(JSON.stringify(emptyScenario))},
                     });
-                    // The save pipeline consumes validation errors
-                    // synchronously, unlike the load/validate path.
+                    // The save pipeline awaits each engine step, so
+                    // synchronous fakes work like the worker's Promises.
                     engine.validate = () => ({syntactic_errors: [], semantic_errors: []});
                     engine.generateConfigSummary = () => 'summary';
                     engine.generateLaunchScript = () => ({});
@@ -2185,6 +2217,31 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                 };
                 out.saveStringError = await store.save('/tmp/work');
                 out.saveStringErrorDetail = String(out.saveStringError.error);
+
+                // Loading another Scenario while the worker populates
+                // defaults abandons the save before anything is written.
+                resetSavePipeline();
+                let releasePopulate;
+                engine.populateDefaults = () => new Promise(resolve => {
+                    releasePopulate = () => resolve({
+                        json: {'acrn-config': JSON.parse(JSON.stringify(emptyScenario))},
+                    });
+                });
+                let abandonedWrites = 0;
+                platform.fs.writeTextAtomic = async () => {
+                    abandonedWrites += 1;
+                };
+                store.doc = JSON.parse(JSON.stringify(emptyScenario));
+                const abandonedSave = store.save('/tmp/work');
+                store.doc = {hv: {}, vm: []};
+                releasePopulate();
+                const abandoned = await abandonedSave;
+                out.saveWorkspaceChanged = {
+                    success: abandoned.success,
+                    steps: abandoned.steps.map(step => step.id + ':' + step.status),
+                    detail: abandoned.steps.find(step => step.id === 'populateDefaults').detail,
+                    writes: abandonedWrites,
+                };
                 return out;
             } finally {
                 store.board = saved.board;
@@ -2254,6 +2311,7 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
         assert.equal(outcome.staleBoardFailure, null)
         assert.equal(outcome.imported, true)
         assert.deepEqual(outcome.loadedPci, ['new-device'])
+        assert.deepEqual(outcome.staleDerive, {activeVmId: -1, devices: ['new-device']})
         assert.deepEqual(outcome.schemasWithoutPreLaunched, {})
         assert.deepEqual(outcome.schemasWithoutPciItems, {PreLaunchedVM: {}})
         assert.deepEqual(outcome.activePci, ['new-device', 'old-device'])
@@ -2283,6 +2341,7 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
         assert.ok(outcome.addedNames.includes('VM6') && outcome.addedNames.includes('VM7'),
             JSON.stringify(outcome.addedNames))
         assert.equal(outcome.serviceCount, 1)
+        assert.deepEqual(outcome.abandonedAdd, {id: -1, added: 0})
         assert.deepEqual(outcome.removeWithoutDoc, [])
         assert.deepEqual(outcome.removeMissing, [])
         assert.equal(outcome.syncedInvalidUid ?? null, null,
@@ -2326,5 +2385,15 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
         assert.deepEqual(outcome.prunedFiles, ['/tmp/launch_old.sh'])
         assert.equal(outcome.saveWindowsFolder.success, true)
         assert.equal(outcome.saveStringErrorDetail, 'populate string failure')
+        assert.deepEqual(outcome.saveWorkspaceChanged, {
+            success: false,
+            steps: [
+                'assignVmIds:ok', 'populateDefaults:failed', 'writeScenario:skipped',
+                'validate:skipped', 'configSummary:skipped', 'launchScripts:skipped',
+                'pruneStaleScripts:skipped',
+            ],
+            detail: 'The workspace changed while the Scenario was being saved. Nothing was written.',
+            writes: 0,
+        })
     })
 })

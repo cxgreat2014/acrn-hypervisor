@@ -22,17 +22,23 @@ async function main() {
 
   console.log('Pyodide Load Begin')
   const startedAt = Date.now()
-  const { default: bootstrapPyodide } = await import('./engine/pyodide/bootstrap')
-  const runtime = await bootstrapPyodide()
-  console.log('Pyodide Load Time: ' + (Date.now() - startedAt) + 'ms')
-
   const serializedScenarioSchema = JSON.stringify(scenarioJSONSchema)
-  const engine = new PyodideEngine(
-    new PyodideClient(
-      () => runtime,
-      () => serializedScenarioSchema
-    )
+  // Pyodide runs in a dedicated module worker so engine calls never block
+  // the page. Vite bundles the worker and rewrites this URL relative to the
+  // page, which holds for tauri://localhost, http://tauri.localhost and a
+  // static web server alike.
+  const client = new PyodideClient(
+    () =>
+      new Worker(new URL('./engine/pyodide/worker.ts', import.meta.url), {
+        type: 'module',
+        name: 'acrn-configurator-engine',
+      }),
+    () => serializedScenarioSchema
   )
+  await client.ready
+  console.log('Pyodide Load Time: ' + (Date.now() - startedAt) + 'ms')
+  const engine = new PyodideEngine(client)
+
   router.beforeEach(async (to) => {
     if (to.name === 'Config') {
       try {

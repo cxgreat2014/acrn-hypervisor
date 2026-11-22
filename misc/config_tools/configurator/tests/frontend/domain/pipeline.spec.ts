@@ -108,6 +108,43 @@ describe('save pipeline', () => {
             ])
     })
 
+    it('awaits asynchronous engine steps without changing the legacy order', async () => {
+        const {input, dependencies, events} = setup()
+        const later = <T>(event: string, value: T) => () => new Promise<T>(resolve => {
+            setTimeout(() => {
+                events.push(event)
+                resolve(value)
+            }, 0)
+        })
+        dependencies.validateScenario = vi.fn(later('validate', valid()))
+        dependencies.generateConfigSummary = vi.fn(later('summary', 'summary'))
+        dependencies.generateLaunchScript = vi.fn(later('launch', {'launch_post.sh': 'launch'}))
+
+        const report = await runSavePipeline(input, dependencies)
+
+        expect(events).toEqual([
+            'assign', 'cat', 'xml', 'defaults', 'xml', 'state',
+            'write:/work/scenario.xml', 'written', 'validate', 'summary', 'launch',
+            'write:/work/config_summary.rst', 'write:/work/launch_post.sh',
+            'list', 'remove:/work/launch_stale.sh'
+        ])
+        expect(report.success).toBe(true)
+        expect(report.launchScripts).toEqual({'launch_post.sh': 'launch'})
+    })
+
+    it('reports a rejected asynchronous validation at the validate step', async () => {
+        const {input, dependencies} = setup()
+        dependencies.validateScenario = vi.fn(() => Promise.reject(new Error('engine worker failed')))
+
+        const report = await runSavePipeline(input, dependencies)
+
+        expect(report.success).toBe(false)
+        expect(step(report, 'writeScenario')?.status).toBe('ok')
+        expect(step(report, 'validate')).toMatchObject({status: 'failed', detail: 'engine worker failed'})
+        expect(dependencies.generateConfigSummary).not.toHaveBeenCalled()
+        expect(dependencies.writeFile).toHaveBeenCalledTimes(1)
+    })
+
     it('stops before writing when the user edited the Scenario during save', async () => {
         const {input, dependencies} = setup()
         dependencies.isStale = vi.fn(() => true)

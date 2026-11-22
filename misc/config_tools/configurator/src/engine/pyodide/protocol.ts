@@ -42,3 +42,37 @@ export function toEngineError(error: unknown, method: string): EngineError {
   }
   return new EngineError(kind, message, method, error)
 }
+
+/** Response id the worker uses to report the end of its Pyodide bootstrap. */
+export const ENGINE_READY_ID = 0
+
+/** One engine call. `payload` is the JSON text passed to Python `dispatch`. */
+export interface EngineDispatchMessage {
+  type: 'dispatch'
+  id: number
+  method: EngineMethod
+  payload: string
+}
+
+/**
+ * Diagnostic request answered on `port` with the worker Istanbul counters.
+ * Production builds are not instrumented and reply with `undefined`.
+ */
+export interface EngineCoverageMessage {
+  type: 'coverage'
+  port: MessagePort
+}
+
+export type EngineWorkerMessage = EngineDispatchMessage | EngineCoverageMessage
+
+/**
+ * Worker reply. On success `result` is the raw dispatcher text; on failure
+ * `error` is the thrown value after structured cloning (an Error keeps its
+ * message).
+ */
+export interface EngineWorkerResponse {
+  id: number
+  ok: boolean
+  result?: string
+  error?: unknown
+}

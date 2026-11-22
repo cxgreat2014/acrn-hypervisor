@@ -88,19 +88,54 @@ describe('scenario grouping and file-load guards', () => {
         expect(store.doc).toBeNull()
     })
 
-    it('skips schema derivation until a VM, document, board, and schema are present', () => {
+    it('skips schema derivation until a VM, document, board, and schema are present', async () => {
         const store = useScenarioStore()
         store.activeVmId = 0
-        store.updateLoadSchema()
+        await expect(store.updateLoadSchema()).resolves.toBe(true)
         store.doc = {hv: {}, vm: [{'@id': 0, load_order: 'PRE_LAUNCHED_VM'}]}
-        store.updateLoadSchema()
+        await store.updateLoadSchema()
         store.board = {name: 'board.xml', content: '<board/>', CAT_INFO: []}
-        store.updateLoadSchema()
+        await store.updateLoadSchema()
         expect(engine.deriveSchema).not.toHaveBeenCalled()
         store.schemas = {}
-        store.updateLoadSchema()
+        await expect(store.updateLoadSchema()).resolves.toBe(true)
 
         expect(engine.deriveSchema).toHaveBeenCalledTimes(1)
+    })
+
+    it('discards a derived PCI list when the Board or document changed meanwhile', async () => {
+        const store = useScenarioStore()
+        const schemas = {PreLaunchedVM: {BasicConfigType: {definitions: {
+            PCIDevsConfiguration: {properties: {pci_dev: {items: {enum: ['old']}}}},
+        }}}}
+        const release: Array<() => void> = []
+        engine.deriveSchema = vi.fn(() => new Promise<string[]>(resolve => {
+            release.push(() => resolve(['new']))
+        }))
+        store.board = {name: 'board.xml', content: '<board/>', CAT_INFO: []}
+        store.schemas = schemas
+        store.doc = {hv: {}, vm: [{'@id': 0, load_order: 'PRE_LAUNCHED_VM'}]}
+
+        const boardSwitch = store.setActiveVm(0)
+        store.board = {name: 'other.xml', content: '<other/>', CAT_INFO: []}
+        release.shift()!()
+        await boardSwitch
+        expect(store.activeVmId).toBe(-1)
+        expect(store.schemas).toEqual(schemas)
+
+        const documentSwitch = store.updateLoadSchema(0)
+        store.doc = {hv: {}, vm: []}
+        release.shift()!()
+        await expect(documentSwitch).resolves.toBe(false)
+        expect(store.schemas).toEqual(schemas)
+
+        const currentSwitch = store.setActiveVm(0)
+        expect(store.activeVmId).toBe(-1)
+        release.shift()!()
+        await currentSwitch
+        expect(store.activeVmId).toBe(0)
+        expect(store.schemas.PreLaunchedVM.BasicConfigType.definitions.PCIDevsConfiguration
+            .properties.pci_dev.items.enum).toEqual(['new'])
     })
 })
 
@@ -148,7 +183,55 @@ describe('scenario VM action guards', () => {
         expect(store.dirty).toBe(false)
     })
 
-    it('allocates ids while ignoring names that are not VM<number>', () => {
+    it('adds the VM already selected, or not at all when the document changed meanwhile', async () => {
+        const store = useScenarioStore()
+        let release: () => void = () => {}
+        engine.deriveSchema = vi.fn(() => new Promise<string[]>(resolve => {
+            release = () => resolve([])
+        }))
+        store.board = {name: 'board.xml', content: '<board/>', CAT_INFO: []}
+        store.schemas = {PreLaunchedVM: {}}
+        const original = {hv: {}, vm: [{'@id': 0, name: 'VM0', load_order: 'SERVICE_VM'}]}
+        store.doc = original
+
+        const adding = store.addVm('PRE_LAUNCHED_VM')
+        expect(store.doc.vm).toHaveLength(1)
+        release()
+        await expect(adding).resolves.toBe(1)
+        expect(store.doc.vm).toHaveLength(2)
+        expect(store.activeVmId).toBe(1)
+
+        const abandoned = store.addVm('PRE_LAUNCHED_VM')
+        store.doc = {hv: {}, vm: []}
+        release()
+        await expect(abandoned).resolves.toBe(-1)
+        expect(original.vm).toHaveLength(2)
+        expect(store.doc.vm).toEqual([])
+    })
+
+    it('allocates unique ids to additions that overlap while the engine works', async () => {
+        const store = useScenarioStore()
+        const releases: Array<() => void> = []
+        engine.deriveSchema = vi.fn(() => new Promise<string[]>(resolve => {
+            releases.push(() => resolve([]))
+        }))
+        store.board = {name: 'board.xml', content: '<board/>', CAT_INFO: []}
+        store.schemas = {PreLaunchedVM: {}}
+        store.doc = {hv: {}, vm: [{'@id': 0, name: 'VM0', load_order: 'PRE_LAUNCHED_VM'}]}
+
+        const first = store.addVm('POST_LAUNCHED_VM')
+        const second = store.addVm('POST_LAUNCHED_VM')
+        releases.forEach(release => release())
+
+        await expect(Promise.all([first, second])).resolves.toEqual([2, 3])
+        expect(store.doc.vm.map(vm => [vm['@id'], vm.load_order])).toEqual([
+            [0, 'PRE_LAUNCHED_VM'], [1, 'SERVICE_VM'],
+            [2, 'POST_LAUNCHED_VM'], [3, 'POST_LAUNCHED_VM'],
+        ])
+        expect(store.activeVmId).toBe(3)
+    })
+
+    it('allocates ids while ignoring names that are not VM<number>', async () => {
         const store = useScenarioStore()
         store.doc = {
             hv: {},
@@ -158,18 +241,18 @@ describe('scenario VM action guards', () => {
             ]
         }
 
-        const vmId = store.addVm('POST_LAUNCHED_VM')
+        const vmId = await store.addVm('POST_LAUNCHED_VM')
 
         expect(vmId).toBe(5)
         expect(store.doc.vm).toHaveLength(3)
         expect(store.doc.vm[2]).toMatchObject({'@id': 5, load_order: 'POST_LAUNCHED_VM'})
     })
 
-    it('adds a Service VM only when a post-launched VM needs one', () => {
+    it('adds a Service VM only when a post-launched VM needs one', async () => {
         const store = useScenarioStore()
         store.doc = {hv: {}, vm: [{'@id': 3, name: 'VM3', load_order: 'PRE_LAUNCHED_VM'}]}
 
-        const vmId = store.addVm('POST_LAUNCHED_VM')
+        const vmId = await store.addVm('POST_LAUNCHED_VM')
 
         expect(vmId).toBe(5)
         expect(store.doc.vm.map(vm => vm.load_order)).toEqual([
@@ -177,11 +260,11 @@ describe('scenario VM action guards', () => {
         ])
     })
 
-    it('ignores renames, additions, and removals without a document', () => {
+    it('ignores renames, additions, and removals without a document', async () => {
         const store = useScenarioStore()
 
         store.renameVm('OLD', 'NEW')
-        expect(store.addVm('POST_LAUNCHED_VM')).toBe(-1)
+        await expect(store.addVm('POST_LAUNCHED_VM')).resolves.toBe(-1)
         store.removeVm(0)
 
         expect(store.doc).toBeNull()
@@ -259,13 +342,13 @@ describe('scenario VM action guards', () => {
         expect(store.doc.hv.vuart_connections.vuart_connection).toEqual([])
     })
 
-    it('loads a Scenario without vm elements and can add a VM', () => {
+    it('loads a Scenario without vm elements and can add a VM', async () => {
         const store = useScenarioStore()
 
         store.load({hv: {}})
 
         expect(store.doc.vm).toEqual([])
-        expect(() => store.addVm('PRE_LAUNCHED_VM')).not.toThrow()
+        await expect(store.addVm('PRE_LAUNCHED_VM')).resolves.toBe(0)
         expect(store.doc.vm).toHaveLength(1)
     })
 

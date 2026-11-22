@@ -762,7 +762,7 @@ async function saveScenario(driver, timeout = 120000, clicks = 1) {
                 return false
             }
             return false
-        }, {timeout: 180000, message: 'scenario save to start'})
+        }, {timeout: 60000, message: 'scenario save to start'})
     } catch (error) {
         if (await driver.alertText() === null) {
             const state = await driver.executeScript(`
@@ -1860,7 +1860,12 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 'return window.__e2eSlowReadsCompleted.includes(arguments[0])', [slowValid.scenarioPath]), {
                 message: 'the stale valid Scenario result'
             })
-            alerts = await driver.executeScript('return window.__e2eAlerts')
+            // The success alert follows the initial validation, which the
+            // engine worker finishes after the loaded document is shown.
+            alerts = await waitUntil(async () => {
+                const current = await driver.executeScript('return window.__e2eAlerts')
+                return current.some(message => message.includes(fastValid.scenarioPath)) && current
+            }, {message: 'the newer shared import success alert'})
             assert.ok(!alerts.some(message => message.includes(slowValid.scenarioPath)), JSON.stringify(alerts))
             assert.ok(alerts.some(message => message.includes(fastValid.scenarioPath)), JSON.stringify(alerts))
         } finally {
@@ -1925,7 +1930,11 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 timeout: 60000,
                 message: 'the imported partitioned Scenario'
             })
-            const alerts = await driver.executeScript('return window.__e2eAlerts')
+            // The success alert follows the asynchronous initial validation.
+            const alerts = await waitUntil(async () => {
+                const current = await driver.executeScript('return window.__e2eAlerts')
+                return current.some(message => message.includes('loaded success!')) && current
+            }, {message: 'the Scenario import success alert'})
             assert.ok(alerts.some(message => message.includes('loaded success!')), JSON.stringify(alerts))
             const result = await saveScenario(driver)
             assert.ok(result.body?.includes('All files successfully saved'), JSON.stringify(result))
@@ -2913,7 +2922,11 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                     scenario.vm.every(vm =>
                         vm.load_order === 'PRE_LAUNCHED_VM' || vm.load_order === 'SERVICE_VM')
             }, {timeout: 60000, message: 'the explicitly selected recent Scenario to load'})
-            const alerts = await driver.executeScript('return window.__e2eAlerts')
+            // The success alert follows the asynchronous initial validation.
+            const alerts = await waitUntil(async () => {
+                const current = await driver.executeScript('return window.__e2eAlerts')
+                return current.some(message => message.includes(scenarioOne)) && current
+            }, {message: 'the explicitly selected Scenario import alert'})
             assert.ok(alerts.some(message => message.includes(scenarioOne)), JSON.stringify(alerts))
         } finally {
             await restoreNativeDialogs(driver)

@@ -1,4 +1,4 @@
-import type { PyodideRuntime } from './client'
+import type { PyodideRuntime } from './host'
 
 export default async function bootstrapPyodide(): Promise<PyodideRuntime> {
   // @ts-ignore -- this browser module is staged under Vite public at build time.

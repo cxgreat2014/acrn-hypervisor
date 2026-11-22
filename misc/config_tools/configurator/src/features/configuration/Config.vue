@@ -215,14 +215,14 @@ export default {
       }
       this.showFlag = false
     },
-    switchTab(tabVMID) {
-      this.scenarioStore.setActiveVm(tabVMID)
+    async switchTab(tabVMID) {
+      await this.scenarioStore.setActiveVm(tabVMID)
       if (this.$refs.ConfigForm) {
         this.$refs.ConfigForm.currentFormMode = 'BasicConfigType'
       }
     },
-    addVM(load_order) {
-      this.scenarioStore.addVm(load_order)
+    async addVM(load_order) {
+      await this.scenarioStore.addVm(load_order)
       if (this.$refs.ConfigForm) {
         this.$refs.ConfigForm.currentFormMode = 'BasicConfigType'
       }

@@ -77,15 +77,20 @@ export class EngineError extends Error {
   }
 }
 
+/**
+ * Application-facing engine operations. Every call is answered by the engine
+ * worker; Promises settle in request order and reject with `EngineError`.
+ */
 export interface EnginePort {
-  loadBoard(req: LoadBoardRequest): LoadBoardResult
-  loadScenario(req: XmlRequest): ScenarioDoc
-  validateBoardStructure(req: XmlRequest): string
-  validateScenarioStructure(req: XmlRequest): string
-  populateDefaults(req: XmlRequest): PopulateDefaultsResult
-  validate(req: ValidationRequest): ValidationReport
-  deriveSchema(req: DeriveSchemaRequest): string[]
-  generateConfigSummary(req: ArtifactRequest): string
-  generateLaunchScript(req: ArtifactRequest): Record<string, string>
+  loadBoard(req: LoadBoardRequest): Promise<LoadBoardResult>
+  loadScenario(req: XmlRequest): Promise<ScenarioDoc>
+  validateBoardStructure(req: XmlRequest): Promise<string>
+  validateScenarioStructure(req: XmlRequest): Promise<string>
+  populateDefaults(req: XmlRequest): Promise<PopulateDefaultsResult>
+  validate(req: ValidationRequest): Promise<ValidationReport>
+  deriveSchema(req: DeriveSchemaRequest): Promise<string[]>
+  generateConfigSummary(req: ArtifactRequest): Promise<string>
+  generateLaunchScript(req: ArtifactRequest): Promise<Record<string, string>>
+  /** Terminate the worker; waiting and later calls reject. */
   dispose(): Promise<void>
 }

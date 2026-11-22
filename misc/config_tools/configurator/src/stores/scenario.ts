@@ -49,6 +49,12 @@ function sameDocumentValue(a: any, b: any): boolean {
   return false
 }
 
+/** Placeholder id for a VM that `addVm` is about to create. */
+export const NEW_VM_ID: VmId = -2
+
+export const WORKSPACE_CHANGED_MESSAGE =
+  'The workspace changed while the Scenario was being saved. Nothing was written.'
+
 function emptyVmGroups(): VmsByLoadOrder {
   return {
     PRE_LAUNCHED_VM: [],
@@ -205,11 +211,11 @@ export const useScenarioStore = defineStore('scenario', {
         if (revision !== this.revision || !isSelected()) {
           return null
         }
-        const structuralErrors = this.$engine.validateBoardStructure({ xml })
+        const structuralErrors = await this.$engine.validateBoardStructure({ xml })
         if (structuralErrors !== '') {
           throw new Error('The file has broken structure.')
         }
-        const result = this.$engine.loadBoard({ xml, path })
+        const result = await this.$engine.loadBoard({ xml, path })
         if (revision !== this.revision || !isSelected()) {
           return null
         }
@@ -231,7 +237,7 @@ export const useScenarioStore = defineStore('scenario', {
         if (revision !== this.revision || !isSelected()) {
           return null
         }
-        const structuralErrors = this.$engine.validateScenarioStructure({ xml })
+        const structuralErrors = await this.$engine.validateScenarioStructure({ xml })
         if (structuralErrors !== '') {
           throw new Error(
             'The loaded file does not look like a valid ACRN scenario XML.\n\n' +
@@ -241,7 +247,7 @@ export const useScenarioStore = defineStore('scenario', {
         if (revision !== this.revision || !isSelected()) {
           return null
         }
-        const result = this.$engine.loadScenario({ xml })
+        const result = await this.$engine.loadScenario({ xml })
         if (revision !== this.revision || !isSelected()) {
           return null
         }
@@ -259,15 +265,26 @@ export const useScenarioStore = defineStore('scenario', {
       this.load(doc)
       await this.validateCurrent()
     },
-    updateLoadSchema(): void {
-      if (this.activeVmId === -1 || !this.doc || !this.board || !this.schemas) {
-        return
+    /**
+     * Refresh the PCI devices a Pre-launched VM may still claim. Returns
+     * false when the Board or document changed while the engine worked; the
+     * outdated device list is then discarded.
+     */
+    async updateLoadSchema(vmId: VmId = this.activeVmId): Promise<boolean> {
+      if (vmId === -1 || !this.doc || !this.board || !this.schemas) {
+        return true
       }
-      const current = this.$engine.deriveSchema({
-        boardXml: this.board.content,
-        used: usedPciDevices(this.doc.vm),
+      const board = this.board
+      const doc = this.doc
+      const current = await this.$engine.deriveSchema({
+        boardXml: board.content,
+        used: usedPciDevices(doc.vm),
       })
+      if (board !== this.board || doc !== this.doc) {
+        return false
+      }
       this.schemas = deriveLoadedPciSchema(this.schemas, current)
+      return true
     },
     updateActivePciSchema(): void {
       if (!this.schemas || !this.activeVm || this.activeVm.load_order !== 'PRE_LAUNCHED_VM') {
@@ -276,9 +293,13 @@ export const useScenarioStore = defineStore('scenario', {
       const selectedDevices = this.activeVm.pci_devs?.pci_dev || []
       this.schemas = deriveActivePciSchema(this.schemas, selectedDevices)
     },
-    setActiveVm(vmId: VmId): void {
+    async setActiveVm(vmId: VmId): Promise<void> {
+      // Derive the schema first so the tab and its PCI choices change in the
+      // same update, as they did when the engine answered synchronously.
+      if (!(await this.updateLoadSchema(vmId))) {
+        return
+      }
       this.activeVmId = vmId
-      this.updateLoadSchema()
       this.updateActivePciSchema()
     },
     updateActiveForm(vmId: VmId, data: ScenarioDoc): void {
@@ -365,12 +386,19 @@ export const useScenarioStore = defineStore('scenario', {
       }
       this.revision++
     },
-    addVm(loadOrder: string): VmId {
+    async addVm(loadOrder: string): Promise<VmId> {
       if (!this.doc) {
         return -1
       }
       if (!Array.isArray(this.doc.vm)) {
         this.doc.vm = []
+      }
+      // A new VM owns no PCI devices, so the device list can be derived
+      // before it exists. The VM then appears already selected, in one
+      // update, as it did when the engine answered synchronously. Ids are
+      // allocated afterwards, so overlapping additions stay unique.
+      if (!(await this.updateLoadSchema(NEW_VM_ID))) {
+        return -1
       }
       let maxVmId = -1
       let haveService = false
@@ -395,7 +423,8 @@ export const useScenarioStore = defineStore('scenario', {
       this.dirty = true
       this.userEditRevision++
       this.revision++
-      this.setActiveVm(maxVmId)
+      this.activeVmId = maxVmId
+      this.updateActivePciSchema()
       return maxVmId
     },
     removeVm(vmId: VmId = this.activeVmId): string[] {
@@ -446,6 +475,7 @@ export const useScenarioStore = defineStore('scenario', {
       const revision = ++this.revision
       const userEditRevision = this.userEditRevision
       const validation = useValidationStore()
+      const editedDocument = this.doc
       let saveDocument: ScenarioDoc | null = null
       this.saving = true
       try {
@@ -477,6 +507,12 @@ export const useScenarioStore = defineStore('scenario', {
               this.activeVmId = activeVmId
             },
             onScenarioPopulated: (scenario) => {
+              // The engine answers asynchronously. If the workspace was reset
+              // or another Scenario was loaded meanwhile, drop this save
+              // before it can replace the new document or write any file.
+              if (this.doc !== editedDocument) {
+                throw new Error(WORKSPACE_CHANGED_MESSAGE)
+              }
               // populateDefaults returns a fresh document graph without
               // runtime uids. Keep the identity of VMs that survived the
               // round trip, then re-attach the reference sidecars.

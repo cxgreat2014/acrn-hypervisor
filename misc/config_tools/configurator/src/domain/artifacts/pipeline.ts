@@ -47,9 +47,9 @@ export interface SavePipelineDependencies {
   populateDefaults(scenarioXml: string): MaybePromise<any>
   getCacheRegion?(): any
   writeFile(path: string, contents: string): Promise<void>
-  validateScenario(boardXml: string, scenarioXml: string): LegacyValidation
-  generateConfigSummary(boardXml: string, scenarioXml: string): string
-  generateLaunchScript(boardXml: string, scenarioXml: string): Record<string, string>
+  validateScenario(boardXml: string, scenarioXml: string): MaybePromise<LegacyValidation>
+  generateConfigSummary(boardXml: string, scenarioXml: string): MaybePromise<string>
+  generateLaunchScript(boardXml: string, scenarioXml: string): MaybePromise<Record<string, string>>
   listFiles(path: string, recursive: boolean): Promise<Array<{ path: string }>>
   removeFile(path: string): Promise<void>
   onVmIdsAssigned?(activeVmId: number): void
@@ -205,7 +205,7 @@ export async function runSavePipeline(
 
     currentStep = 'validate'
     dependencies.onScenarioWritten?.(scenarioWithDefaults)
-    const allErrors = dependencies.validateScenario(input.boardXml, scenarioXml)
+    const allErrors = await dependencies.validateScenario(input.boardXml, scenarioXml)
     report.validationErrors = allErrors
     dependencies.onValidated?.(allErrors, scenarioWithDefaults)
     const validationFailed =
@@ -218,11 +218,11 @@ export async function runSavePipeline(
     setStep(report, 'validate', 'ok')
 
     currentStep = 'configSummary'
-    const configSummary = dependencies.generateConfigSummary(input.boardXml, scenarioXml)
+    const configSummary = await dependencies.generateConfigSummary(input.boardXml, scenarioXml)
 
     currentStep = 'launchScripts'
     report.launchScripts = report.needSaveLaunchScript
-      ? dependencies.generateLaunchScript(input.boardXml, scenarioXml)
+      ? await dependencies.generateLaunchScript(input.boardXml, scenarioXml)
       : {}
 
     currentStep = 'configSummary'

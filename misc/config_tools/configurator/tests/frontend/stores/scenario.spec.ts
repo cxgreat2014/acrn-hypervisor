@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {EnginePort} from '../../../src/engine/types'
 import type {PlatformPorts} from '../../../src/platform/types'
 import {setupTestServices} from '../helpers/services'
-import {useScenarioStore} from '../../../src/stores/scenario'
+import {useScenarioStore, WORKSPACE_CHANGED_MESSAGE} from '../../../src/stores/scenario'
 import type {ScenarioDoc} from '../../../src/engine/types'
 import type {CatRegionView, Policy} from '../../../src/domain/cat/model'
 
@@ -310,10 +310,10 @@ describe('scenario editing guards', () => {
         expect(store.userEditRevision).toBe(1)
     })
 
-    it('returns -1 rather than adding a VM without a document', () => {
+    it('returns -1 rather than adding a VM without a document', async () => {
         const store = useScenarioStore()
 
-        expect(store.addVm('POST_LAUNCHED_VM')).toBe(-1)
+        await expect(store.addVm('POST_LAUNCHED_VM')).resolves.toBe(-1)
         expect(store.doc).toBeNull()
         expect(store.dirty).toBe(false)
         expect(store.revision).toBe(0)
@@ -349,5 +349,36 @@ describe('scenario editing guards', () => {
         store.doc = {hv: {}, vm: []}
         await expect(store.save('/work')).rejects.toThrow('No board or scenario has been loaded')
         expect(store.revision).toBe(0)
+    })
+})
+
+describe('asynchronous engine results', () => {
+    it('drops a save whose workspace was reset before the engine populated defaults', async () => {
+        const store = useScenarioStore()
+        const populated = deferred<any>()
+        engine.populateDefaults = vi.fn(() => populated.promise)
+        store.board = {name: 'b', content: '<board/>', CAT_INFO: []}
+        store.schemas = {HV: {}}
+        store.doc = {hv: {FEATURES: {RDT: {RDT_ENABLED: 'n'}}}, vm: [
+            {'@id': 0, name: 'VM0', load_order: 'SERVICE_VM'},
+        ]}
+
+        const saving = store.save('/work/')
+        store.reset()
+        populated.resolve({xml: '<acrn-config/>', json: {'acrn-config': {
+            hv: {FEATURES: {RDT: {RDT_ENABLED: 'n'}}},
+            vm: [{'@id': 0, name: 'VM0', load_order: 'SERVICE_VM'}],
+        }}})
+        const report = await saving
+
+        expect(report.success).toBe(false)
+        expect(report.steps.find(step => step.id === 'populateDefaults')).toMatchObject({
+            status: 'failed',
+            detail: WORKSPACE_CHANGED_MESSAGE,
+        })
+        expect(platform.fs.writeTextAtomic).not.toHaveBeenCalled()
+        expect(engine.validate).not.toHaveBeenCalled()
+        expect(store.doc).toBeNull()
+        expect(store.saving).toBe(false)
     })
 })
