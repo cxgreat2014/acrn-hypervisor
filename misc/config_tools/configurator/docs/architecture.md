@@ -26,8 +26,9 @@ domain/                     Scenario, CAT, references, schema, validation,
               ▼
 engine/ + platform/         EnginePort / PyodideEngine; filesystem, dialog,
               │             history, window, and path ports
-              ▼                         ▼
-engine/python/ (Python)     Tauri commands → AppState / config / fsutil
+              ▼ (Web Worker messages)   ▼
+engine/python/ (Python,     Tauri commands → AppState / config / fsutil
+in the engine worker)
 ```
 
 The old `Configurator` and `PythonObject` facades, `window.configurator`, the
@@ -51,7 +52,7 @@ misc/config_tools/configurator/
 │   │       ├── board/         # Board selection and import
 │   │       ├── scenario/      # Scenario create/import and save dialog
 │   │       └── editor/        # ConfigForm, TabBox, and fields/
-│   ├── components/common/     # Banner, ControlBar, Footer
+│   ├── components/common/     # Banner, ControlBar, Footer, BusyOverlay
 │   ├── stores/
 │   │   ├── services.ts        # Pinia plugin for $engine and $platform
 │   │   ├── scenario.ts        # Board/Scenario, editing, CAT, validation, save
@@ -66,8 +67,9 @@ misc/config_tools/configurator/
 │   │   ├── validation/        # Engine issue paths to VM/field mapping
 │   │   └── artifacts/         # Renumbering, defaults, save pipeline, cleanup
 │   ├── engine/
-│   │   ├── types.ts           # EnginePort, synchronous DTOs, EngineError
-│   │   └── pyodide/           # Bootstrap, synchronous client, wire protocol
+│   │   ├── types.ts           # Asynchronous EnginePort, DTOs, EngineError
+│   │   └── pyodide/           # Page client and wire protocol; worker entry,
+│   │                          # engine host, and Pyodide bootstrap
 │   ├── platform/
 │   │   ├── types.ts           # Fs/Dialog/History/Window/Platform ports
 │   │   ├── path.ts            # Shared path and home-directory helpers
@@ -105,10 +107,14 @@ live in `src/features/configuration/editor/fields/`. There is no `app/`,
 
 1. Select `createTauriPlatform()` when `window.__TAURI_INTERNALS__` is present;
    otherwise initialize `installWebMock()` with `webMockData.json`.
-2. Dynamically import and await `bootstrapPyodide()`. Bootstrap returns the
-   runtime to `main.js`; it does not install a browser-global runtime.
-3. Serialize `generated/scenario.json` and construct a `PyodideClient` with
-   runtime and schema provider closures, then wrap it in `PyodideEngine`.
+2. Serialize `generated/scenario.json` and construct a `PyodideClient` with a
+   worker factory (`new Worker(new URL('./engine/pyodide/worker.ts',
+   import.meta.url), {type: 'module'})`) and a schema provider closure. The
+   worker bootstraps Pyodide; `main.js` awaits `client.ready` and wraps the
+   client in `PyodideEngine`. Pyodide never runs on the page thread and is not
+   installed as a browser global.
+3. Bootstrap failures (including a worker that cannot load) reject
+   `client.ready`, so the application does not mount without an engine.
 4. Create Pinia and install `createServicePlugin({engine, platform})`.
 5. Install Pinia, BootstrapVue3, naive-ui, and the router on the Vue app.
 6. Await `useWorkspaceStore(pinia).initialize()` and mount the app.
@@ -127,8 +133,8 @@ supported input or required build step.
 
 | Layer | May depend on | Must not depend on / notes |
 | --- | --- | --- |
-| `domain/` | TypeScript and pure utility libraries | No Vue, Pinia, Tauri, Pyodide, form library, features, stores, or concrete engine/platform adapters |
-| `engine/` | DTOs, Pyodide runtime, protocol helpers | No Scenario editing state, DOM access, or save policy |
+| `domain/` | TypeScript and pure utility libraries | No Vue, Pinia, Tauri, Pyodide, form library, features, stores, or concrete engine/platform adapters; asynchronous engine work enters only as injected functions (for example the save-pipeline dependencies) |
+| `engine/` | DTOs, Pyodide runtime (worker side only), protocol helpers | No Scenario editing state, DOM access, or save policy; the page side never imports Pyodide |
 | `platform/` | Port types, Tauri APIs, browser mocks, path helpers | No CAT/VM/schema business rules; Tauri and WebMock implement the same ports |
 | `stores/` | Domain functions and injected engine/platform ports | Orchestrate state without duplicating domain algorithms; check revisions before applying asynchronous results |
 | `features/`, `components/` | Stores, domain helpers, props/emit, form libraries, injected platform ports | Keep presentation and interaction stable; do not import concrete Pyodide/Tauri adapters |
@@ -166,13 +172,18 @@ through `$engine.deriveSchema`.
 
 The scenario and validation stores use independent revisions, and workspace
 history types have separate revisions. These guards discard stale asynchronous
-filesystem or store results; they are not engine request IDs and do not interrupt
-synchronous Python execution.
+filesystem, engine, or store results. They are how callers cancel engine work:
+the worker still finishes a superseded Python call, but its result is dropped
+(see [engine protocol](./engine-protocol.md) section 1.4). The worker's own
+request ids only match replies to requests.
+
+`pendingLoads` counts Board/Scenario file loads in flight and drives the
+loading overlay.
 
 ### 5.2 Loading and Editing
 
 1. Board loading goes through `scenarioStore.loadBoardFromFile`: asynchronous
-   filesystem read, synchronous structural validation, synchronous `loadBoard`,
+   filesystem read, structural validation and `loadBoard` in the engine worker,
    then revision checks before the feature copies the Board and updates state.
 2. Scenario loading goes through `scenarioStore.loadFromFile`, which performs
    structural validation, `loadScenario`, `load`, and initial validation. Newly
@@ -180,6 +191,10 @@ synchronous Python execution.
 3. Form changes call `updateActiveForm`. The store replaces HV/VM data by `@id`,
    repairs VM-name references, applies the RTVM `real_time_vcpu` correction, and
    updates the active PCI schema.
+   Switching tabs (`setActiveVm`) and adding a VM (`addVm`) are asynchronous:
+   the store first asks the engine for the unassigned PCI devices and then
+   changes the active VM and its schema together. If the Board or document is
+   replaced meanwhile, the derived list and the switch are discarded.
 4. Deleting a VM first removes references to every deleted name. Deleting the
    Service VM also deletes its Post-launched VMs, preserving existing behavior.
 
@@ -235,6 +250,19 @@ The following behavior must be preserved:
   cleanup still runs;
 - after a step fails, subsequent steps remain `skipped`, with the cause in
   `error` and the failed step's `detail`.
+
+Engine steps (`populateDefaults`, `validate`, summary, and launch-script
+generation) are awaited one after another in this order; nothing runs in
+parallel. If the workspace is reset or another Scenario is loaded before
+defaults are populated, the store abandons the save at `populateDefaults`
+without writing any file or replacing the new document.
+
+While a save runs, `Config.vue` shows a blocking `BusyOverlay`
+(`.engine-busy-overlay`, `role="status"`) that stops pointer input to the page
+while it keeps rendering; Board/Scenario loads show the same overlay in a
+passive, click-through form (`.engine-busy-overlay-passive`). The overlay is
+appended after the existing Config markup, so existing selectors and rendering
+order are unchanged.
 
 ## 6. Platform and Native Backend
 
@@ -380,16 +408,18 @@ Follow the [engine protocol](./engine-protocol.md) and implement every layer:
 3. Register the raw return format in `ENGINE_RESPONSE_FORMATS` in
    `src/engine/pyodide/protocol.ts`. Add the method to `SCHEMA_METHODS` only if
    it requires `scenarioJsonSchema`.
-4. Add request/response DTOs and a synchronous method to `EnginePort` in
+4. Add request/response DTOs and a Promise-returning method to `EnginePort` in
    `src/engine/types.ts`, then map the raw result in `PyodideEngine`. Features
    and stores must consume DTOs rather than private Python structures.
-5. Extend `tests/frontend/engine/pyodide.spec.ts` with a fake dispatcher for
-   method name, payload, schema injection, parsing, and error classification.
-   Add Python tests and integration/E2E coverage as appropriate.
+5. Extend `tests/frontend/engine/pyodide.spec.ts`, which connects the client
+   to the real worker host through an in-process structured-clone channel with a
+   fake dispatcher, for method name, payload, schema injection, parsing, and
+   error classification. Add Python tests and integration/E2E coverage as
+   appropriate.
 
-All nine operational engine calls execute synchronously on the page thread.
-Store actions may be `async` because they await filesystem or save-pipeline
-work, but this does not move Python into a Worker or make it cancellable.
+All nine operational engine calls run in the engine worker, one at a time in
+request order, and return Promises. Callers must `await` them and check their
+revision guards before applying a result.
 
 ## 8. Verification and Outputs
 
@@ -416,7 +446,10 @@ the parent and engine wheels, and stage third-party assets.
 
 Native and browser E2E diagnostics go to `test-results/e2e/`. Unit and E2E
 inputs go to `coverage/vitest/`, `coverage/e2e/native.json`, and
-`coverage/e2e/browser.json`; `scripts/e2e-coverage.cjs` remaps both E2E inputs
+`coverage/e2e/browser.json`. Each E2E capture merges the page's
+`window.__coverage__` with the engine worker's counters, which the worker
+returns for a `coverage` message (`tests/e2e/engineCoverage.js`); the worker
+bundle is instrumented through Vite's `worker.plugins`. `scripts/e2e-coverage.cjs` remaps both E2E inputs
 once with their embedded source maps into `coverage/e2e/merged.json`, then
 writes `coverage/e2e/report/` and a native-only `coverage/e2e/native-report/`.
 The combined gate consumes that merged map, writes `coverage/merged/`, and

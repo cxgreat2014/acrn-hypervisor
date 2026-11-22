@@ -26,13 +26,14 @@ Python-engine, and Cargo commands there rather than in a former
   validation, and save-pipeline logic;
 - `src/stores/`: scenario, validation, and workspace Pinia stores plus the
   service-injection plugin;
-- `src/engine/`: the synchronous nine-operation `EnginePort`, DTOs, and Pyodide
-  adapter;
+- `src/engine/`: the asynchronous nine-operation `EnginePort`, DTOs, and the
+  Pyodide adapter that runs the engine in a dedicated Web Worker;
 - `src/platform/`: filesystem, dialog, history, window, and path ports with
   Tauri and browser-mock implementations.
 
-`src/main.js` is the explicit composition root. It selects the platform, waits
-for Pyodide bootstrap, constructs `PyodideEngine`, and injects the engine and
+`src/main.js` is the explicit composition root. It selects the platform, starts
+the engine worker and waits for its Pyodide bootstrap, constructs
+`PyodideEngine`, and injects the engine and
 platform through `createServicePlugin({engine, platform})` before mounting Vue.
 Stores and components receive these as `$engine` and `$platform`; no global
 Configurator/Python facade or browser-global Pyodide runtime is used.
