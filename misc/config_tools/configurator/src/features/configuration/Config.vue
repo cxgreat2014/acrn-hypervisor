@@ -81,7 +81,12 @@
           />
         </div>
         <div v-if="errors.hasOwnProperty(activeVMID)">
-          <div class="px-4" style="color: red" v-for="error in errors[activeVMID]">
+          <div
+            class="px-4"
+            style="color: red"
+            v-for="(error, index) in errors[activeVMID]"
+            :key="index"
+          >
             {{ error.message }}
           </div>
         </div>

@@ -2,7 +2,7 @@
   <div><br /><b>Virtio GPU device</b></div>
   <div><br /><span v-html="this.GPUDescription" style="color: rgb(153, 153, 153)"></span></div>
   <div class="virtio_gpu" v-if="defaultVal && defaultVal.length > 0">
-    <div class="virtio_gpu_demo" v-for="(virtio_gpu, index) in defaultVal">
+    <div class="virtio_gpu_demo" v-for="(virtio_gpu, index) in defaultVal" :key="index">
       <b style="margin-bottom: 2rem">Virtual displays</b>
       <b-row class="align-items-center my-2 mt-4">
         <b-col md="2">
@@ -20,126 +20,132 @@
           <b-form-select v-model="virtio_gpu.display_type" :options="GPUDisplayType" />
         </b-col>
       </b-row>
-      <div
-        class="align-items-center my-2 mt-4"
-        v-if="virtio_gpu.display_type === 'Window'"
-        v-for="(window_display, window_index) in virtio_gpu.displays.display"
-      >
-        <div style="float: left; text-indent: 2em">
-          <b>Display {{ window_index + 1 }}</b>
-        </div>
-        <div class="ToolSet" style="float: right">
-          <div @click="removeDisplay(virtio_gpu.displays.display, window_index)">
-            <Icon size="18px">
-              <Minus />
-            </Icon>
+      <template v-if="virtio_gpu.display_type === 'Window'">
+        <div
+          class="align-items-center my-2 mt-4"
+          v-for="(window_display, window_index) in virtio_gpu.displays.display"
+          :key="window_index"
+        >
+          <div style="float: left; text-indent: 2em">
+            <b>Display {{ window_index + 1 }}</b>
           </div>
-          <div @click="addWindowDisplay(virtio_gpu.displays.display, window_index)">
-            <Icon size="18px">
-              <Plus />
-            </Icon>
+          <div class="ToolSet" style="float: right">
+            <div @click="removeDisplay(virtio_gpu.displays.display, window_index)">
+              <Icon size="18px">
+                <Minus />
+              </Icon>
+            </div>
+            <div @click="addWindowDisplay(virtio_gpu.displays.display, window_index)">
+              <Icon size="18px">
+                <Plus />
+              </Icon>
+            </div>
+          </div>
+          <br />
+          <div class="windowDisplay" style="text-indent: 1em">
+            <b-row class="align-items-center my-2 mt-4">
+              <b-col md="3">
+                <label>
+                  <n-popover trigger="hover" placement="top-start">
+                    <template #trigger>
+                      <IconInfo />
+                    </template>
+                    <span
+                      v-html="this.DisplayConfiguration.properties.window_resolutions.description"
+                    ></span>
+                  </n-popover>
+                  Window resolutions:
+                </label>
+              </b-col>
+              <b-col md="4">
+                <b-form-select
+                  v-model="window_display.window_resolutions"
+                  :options="WindowResolutionsType"
+                />
+              </b-col>
+            </b-row>
+            <b-row class="align-items-center my-2">
+              <b-col md="3">
+                <label>
+                  <n-popover trigger="hover" placement="top-start">
+                    <template #trigger>
+                      <IconInfo />
+                    </template>
+                    <span
+                      v-html="this.DisplayConfiguration.properties.horizontal_offset.description"
+                    ></span>
+                  </n-popover>
+                  Horizontal offset (pixels):
+                </label>
+              </b-col>
+              <b-col md="4">
+                <b-form-input v-model="window_display.horizontal_offset" />
+              </b-col>
+            </b-row>
+            <b-row class="align-items-center my-2">
+              <b-col md="3">
+                <label>
+                  <n-popover trigger="hover" placement="top-start">
+                    <template #trigger>
+                      <IconInfo />
+                    </template>
+                    <span
+                      v-html="this.DisplayConfiguration.properties.vertical_offset.description"
+                    ></span>
+                  </n-popover>
+                  Vertical offset (pixels):
+                </label>
+              </b-col>
+              <b-col md="4">
+                <b-form-input v-model="window_display.vertical_offset" />
+              </b-col>
+            </b-row>
           </div>
         </div>
-        <br />
-        <div class="windowDisplay" style="text-indent: 1em">
-          <b-row class="align-items-center my-2 mt-4">
-            <b-col md="3">
-              <label>
-                <n-popover trigger="hover" placement="top-start">
-                  <template #trigger>
-                    <IconInfo />
-                  </template>
-                  <span
-                    v-html="this.DisplayConfiguration.properties.window_resolutions.description"
-                  ></span>
-                </n-popover>
-                Window resolutions:
-              </label>
-            </b-col>
-            <b-col md="4">
-              <b-form-select
-                v-model="window_display.window_resolutions"
-                :options="WindowResolutionsType"
-              />
-            </b-col>
-          </b-row>
-          <b-row class="align-items-center my-2">
-            <b-col md="3">
-              <label>
-                <n-popover trigger="hover" placement="top-start">
-                  <template #trigger>
-                    <IconInfo />
-                  </template>
-                  <span
-                    v-html="this.DisplayConfiguration.properties.horizontal_offset.description"
-                  ></span>
-                </n-popover>
-                Horizontal offset (pixels):
-              </label>
-            </b-col>
-            <b-col md="4">
-              <b-form-input v-model="window_display.horizontal_offset" />
-            </b-col>
-          </b-row>
-          <b-row class="align-items-center my-2">
-            <b-col md="3">
-              <label>
-                <n-popover trigger="hover" placement="top-start">
-                  <template #trigger>
-                    <IconInfo />
-                  </template>
-                  <span
-                    v-html="this.DisplayConfiguration.properties.vertical_offset.description"
-                  ></span>
-                </n-popover>
-                Vertical offset (pixels):
-              </label>
-            </b-col>
-            <b-col md="4">
-              <b-form-input v-model="window_display.vertical_offset" />
-            </b-col>
-          </b-row>
-        </div>
-      </div>
+      </template>
 
-      <div
-        class="align-items-center my-2 mt-4"
-        v-else-if="virtio_gpu.display_type === 'Full screen'"
-        v-for="(fullScreen_display, fullScreen_display_index) in virtio_gpu.displays.display"
-      >
-        <div style="float: left; text-indent: 2em">
-          <b>Display {{ index + 1 }}</b>
-        </div>
-        <div class="ToolSet" style="float: right">
-          <div @click="removeDisplay(virtio_gpu.displays.display, fullScreen_display_index)">
-            <Icon size="18px">
-              <Minus />
-            </Icon>
+      <template v-else-if="virtio_gpu.display_type === 'Full screen'">
+        <div
+          class="align-items-center my-2 mt-4"
+          v-for="(fullScreen_display, fullScreen_display_index) in virtio_gpu.displays.display"
+          :key="fullScreen_display_index"
+        >
+          <div style="float: left; text-indent: 2em">
+            <b>Display {{ index + 1 }}</b>
           </div>
-          <div @click="addFullScreenDisplay(virtio_gpu.displays.display, fullScreen_display_index)">
-            <Icon size="18px">
-              <Plus />
-            </Icon>
+          <div class="ToolSet" style="float: right">
+            <div @click="removeDisplay(virtio_gpu.displays.display, fullScreen_display_index)">
+              <Icon size="18px">
+                <Minus />
+              </Icon>
+            </div>
+            <div
+              @click="addFullScreenDisplay(virtio_gpu.displays.display, fullScreen_display_index)"
+            >
+              <Icon size="18px">
+                <Plus />
+              </Icon>
+            </div>
           </div>
+          <br />
+          <b-row style="text-indent: 1em" class="align-items-center my-2 mt-4">
+            <b-col md="2">
+              <label>
+                <n-popover trigger="hover" placement="top-start">
+                  <template #trigger>
+                    <IconInfo />
+                  </template>
+                  <span v-html="this.DisplayConfiguration.properties.monitor_id.description"></span>
+                </n-popover>
+                Monitor id:
+              </label>
+            </b-col>
+            <b-col md="4">
+              <b-form-select v-model="fullScreen_display.monitor_id" :options="MonitorIdType" />
+            </b-col>
+          </b-row>
         </div>
-        <br />
-        <b-row style="text-indent: 1em" class="align-items-center my-2 mt-4">
-          <b-col md="2">
-            <label>
-              <n-popover trigger="hover" placement="top-start">
-                <template #trigger>
-                  <IconInfo />
-                </template>
-                <span v-html="this.DisplayConfiguration.properties.monitor_id.description"></span>
-              </n-popover>
-              Monitor id:
-            </label>
-          </b-col>
-          <b-col md="4">
-            <b-form-select v-model="fullScreen_display.monitor_id" :options="MonitorIdType" />
-          </b-col>
-        </b-row>
-      </div>
+      </template>
     </div>
 
     <div class="ToolSet">
@@ -197,13 +203,13 @@ export default {
   },
   watch: {
     rootFormData: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
       deep: true,
     },
     defaultVal: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         // Note: `newValue` will be equal to `oldValue` here
         // on nested mutations as long as the object itself
         // hasn't been replaced.

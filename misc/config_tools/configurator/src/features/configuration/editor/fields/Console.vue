@@ -1,6 +1,6 @@
 <template>
   <div class="virtio_consoles" v-if="defaultVal && defaultVal.length > 0">
-    <div class="virtio_console" v-for="(console, index) in defaultVal">
+    <div class="virtio_console" v-for="(console, index) in defaultVal" :key="index">
       <div class="virtio_console_demo">
         <b style="margin-bottom: 2rem">Virtio console device</b>
         <b-row class="align-items-center my-2 mt-4">
@@ -152,13 +152,13 @@ export default {
   },
   watch: {
     rootFormData: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
       deep: true,
     },
     defaultVal: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         // Note: `newValue` will be equal to `oldValue` here
         // on nested mutations as long as the object itself
         // hasn't been replaced.

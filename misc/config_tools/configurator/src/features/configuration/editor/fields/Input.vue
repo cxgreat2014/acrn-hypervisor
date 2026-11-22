@@ -1,6 +1,6 @@
 <template>
   <div class="virtio_inputs" v-if="defaultVal && defaultVal.length > 0">
-    <div class="virtio_input" v-for="(input, index) in defaultVal">
+    <div class="virtio_input" v-for="(input, index) in defaultVal" :key="index">
       <div class="virtio_input_demo">
         <b style="margin-bottom: 2rem">Virtio input device</b>
         <b-row class="align-items-center my-2 mt-4">
@@ -77,7 +77,7 @@ import { fieldProps, vueUtils } from '@lljj/vue3-form-naive'
 import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue'
 
 export default {
-  name: 'Input',
+  name: 'VirtioInput',
   components: { Icon, Plus, Minus, IconInfo },
   props: {
     ...fieldProps,
@@ -98,13 +98,13 @@ export default {
   },
   watch: {
     rootFormData: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
       deep: true,
     },
     defaultVal: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         // Note: `newValue` will be equal to `oldValue` here
         // on nested mutations as long as the object itself
         // hasn't been replaced.

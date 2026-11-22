@@ -1,6 +1,6 @@
 <template>
   <div class="IVSH_REGIONS" v-if="defaultVal && defaultVal.length > 0">
-    <div class="IVSH_REGION" v-for="(IVSHMEM_VMO, index) in defaultVal">
+    <div class="IVSH_REGION" v-for="(IVSHMEM_VMO, index) in defaultVal" :key="index">
       <div class="IVSH_REGION_CONTENT">
         <b style="margin-bottom: 2rem">InterVM shared memory region</b>
 
@@ -105,6 +105,7 @@
           <b-row
             class="justify-content-between align-items-center"
             v-for="(IVSHMEM_VM, index) in IVSHMEM_VMO.IVSHMEM_VMS.IVSHMEM_VM"
+            :key="index"
           >
             <b-col sm="2">
               <label>
@@ -214,13 +215,13 @@ export default {
   },
   watch: {
     rootFormData: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
       deep: true,
     },
     defaultVal: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         // Note: `newValue` will be equal to `oldValue` here
         // on nested mutations as long as the object itself
         // hasn't been replaced.

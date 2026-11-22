@@ -45,7 +45,7 @@
           </b-col>
           <b-col></b-col>
         </b-row>
-        <b-row class="align-items-center" v-for="(cpu, index) in defaultVal.pcpu">
+        <b-row class="align-items-center" v-for="(cpu, index) in defaultVal.pcpu" :key="index">
           <b-col>
             <label class="requiredField" v-if="index === 0"></label>
             <label>
@@ -60,7 +60,7 @@
           </b-col>
           <b-col>
             <b-form-select :state="validateCPUAffinity(cpu.pcpu_id)" v-model="cpu.pcpu_id">
-              <option v-for="pcpu in pcpuid_enum.enum" :value="pcpu">
+              <option v-for="pcpu in pcpuid_enum.enum" :value="pcpu" :key="pcpu">
                 {{ pcpuid_enum.enumNames[pcpuid_enum.enum.indexOf(pcpu)] }}
               </option>
             </b-form-select>
@@ -122,30 +122,30 @@
 </template>
 
 <script>
-import { fieldProps, vueUtils, formUtils, schemaValidate } from '@lljj/vue3-form-naive'
+import { fieldProps, vueUtils, formUtils } from '@lljj/vue3-form-naive'
 import _ from 'lodash'
 import { Icon } from '@vicons/utils'
 import { Plus, Minus } from '@vicons/fa'
-import { BFormInput, BRow } from 'bootstrap-vue-3'
+import { BRow } from 'bootstrap-vue-3'
 import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue'
 import { mapStores } from 'pinia'
 import { useScenarioStore } from '../../../../stores/scenario'
 
 export default {
   name: 'cpu_affinity',
-  components: { BRow, BFormInput, Icon, Plus, Minus, IconInfo },
+  components: { BRow, Icon, Plus, Minus, IconInfo },
   props: {
     ...fieldProps,
   },
   watch: {
     rootFormData: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
       deep: true,
     },
     defaultVal: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         vueUtils.setPathVal(this.rootFormData, this.curNodePath, newValue)
       },
       deep: true,

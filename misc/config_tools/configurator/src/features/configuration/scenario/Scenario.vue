@@ -21,7 +21,7 @@
             <tr>
               <td>
                 <select class="d-inline form-select" v-model="currentSelectedScenario">
-                  <option :value="his" v-for="his in scenarioHistory">
+                  <option :value="his" v-for="his in scenarioHistory" :key="his">
                     {{ his }}
                   </option></select
                 ><input type="file" style="display: none" />

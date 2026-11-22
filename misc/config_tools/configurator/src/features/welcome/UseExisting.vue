@@ -13,7 +13,7 @@
           <tr>
             <td>
               <select class="d-inline form-select" v-model="currentSelected">
-                <option v-for="history in historyWorkingFolder" :value="history">
+                <option v-for="history in historyWorkingFolder" :value="history" :key="history">
                   {{ history }}
                 </option>
               </select>

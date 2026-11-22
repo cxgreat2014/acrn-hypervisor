@@ -60,109 +60,108 @@
     <div class="py-3" v-if="CAT_INFO.errorMsg">
       <span v-html="CAT_INFO.errorMsg"></span>
     </div>
-    <div
-      class="py-4"
-      v-for="(CACHE_ALLOCATION, index) in CAT_INFO.regions"
-      v-if="RDT_ENABLED === 'y'"
-    >
-      <p v-if="showInstruction(CACHE_ALLOCATION.level, index)">
-        Drag the ends of the boxes to cover the cache chunks you want to allocate to specific VMs.
-        If you have a real-time VM,ensure its cache chunks do not overlap with any other VM's cache
-        chunks.
-      </p>
-      <div class="d-flex justify-content-between py-2 align-items-center">
-        <text>
-          L{{ CACHE_ALLOCATION.level }} Cache Allocation Technology
-          {{
-            CAT_INFO.summary[CACHE_ALLOCATION.level].count > 1
-              ? ' Module ' +
-                CAT_INFO.summary[CACHE_ALLOCATION.level.toString()][CACHE_ALLOCATION.id]
-              : ''
-          }}
-          (requires CPU affinity to cores {{ Math.min(...CACHE_ALLOCATION.processors) }}~{{
-            Math.max(...CACHE_ALLOCATION.processors)
-          }}
-          in each desired VM)
-        </text>
-        <b-button @click="setDefaultClosMask(CACHE_ALLOCATION)">
-          Apply basic real-time defaults
-        </b-button>
-      </div>
-      <div class="d-flex">
-        <div class="leftTitle">
-          <!--left title-->
-          <div style="min-height: 36px">
-            <!-- for align right -->
+    <template v-for="(CACHE_ALLOCATION, index) in CAT_INFO.regions" :key="index">
+      <div class="py-4" v-if="RDT_ENABLED === 'y'">
+        <p v-if="showInstruction(CACHE_ALLOCATION.level, index)">
+          Drag the ends of the boxes to cover the cache chunks you want to allocate to specific VMs.
+          If you have a real-time VM,ensure its cache chunks do not overlap with any other VM's
+          cache chunks.
+        </p>
+        <div class="d-flex justify-content-between py-2 align-items-center">
+          <text>
+            L{{ CACHE_ALLOCATION.level }} Cache Allocation Technology
+            {{
+              CAT_INFO.summary[CACHE_ALLOCATION.level].count > 1
+                ? ' Module ' +
+                  CAT_INFO.summary[CACHE_ALLOCATION.level.toString()][CACHE_ALLOCATION.id]
+                : ''
+            }}
+            (requires CPU affinity to cores {{ Math.min(...CACHE_ALLOCATION.processors) }}~{{
+              Math.max(...CACHE_ALLOCATION.processors)
+            }}
+            in each desired VM)
+          </text>
+          <b-button @click="setDefaultClosMask(CACHE_ALLOCATION)">
+            Apply basic real-time defaults
+          </b-button>
+        </div>
+        <div class="d-flex">
+          <div class="leftTitle">
+            <!--left title-->
+            <div style="min-height: 36px">
+              <!-- for align right -->
+            </div>
+            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.RTCore" :key="index">
+              <div v-if="index === 0">Real-time</div>
+              <text>
+                {{ POLICY.VM }} vCPU {{ POLICY.VCPU
+                }}{{ POLICY.TYPE === 'Unified' ? '' : '_' + POLICY.TYPE }}
+              </text>
+            </div>
+            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.Standard" :key="index">
+              <div v-if="index === 0">Standard</div>
+              <text>
+                {{ POLICY.VM }} vCPU {{ POLICY.VCPU
+                }}{{ POLICY.TYPE === 'Unified' ? '' : '_' + POLICY.TYPE }}
+              </text>
+            </div>
+            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.VCAT" :key="index">
+              <div v-if="index === 0">Virtual CAT</div>
+              <text>
+                {{ POLICY.VM }}
+              </text>
+            </div>
           </div>
-          <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.RTCore">
-            <div v-if="index === 0">Real-time</div>
-            <text>
-              {{ POLICY.VM }} vCPU {{ POLICY.VCPU
-              }}{{ POLICY.TYPE === 'Unified' ? '' : '_' + POLICY.TYPE }}
-            </text>
-          </div>
-          <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.Standard">
-            <div v-if="index === 0">Standard</div>
-            <text>
-              {{ POLICY.VM }} vCPU {{ POLICY.VCPU
-              }}{{ POLICY.TYPE === 'Unified' ? '' : '_' + POLICY.TYPE }}
-            </text>
-          </div>
-          <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.VCAT">
-            <div v-if="index === 0">Virtual CAT</div>
-            <text>
-              {{ POLICY.VM }}
-            </text>
+          <div class="flex-grow-1">
+            <div class="d-flex rightTitle">
+              <!--right title-->
+              <div
+                v-for="n in CACHE_ALLOCATION.capacity_mask_length"
+                :key="n"
+                class="chunkTitle"
+                :style="{ width: 100 / CACHE_ALLOCATION.capacity_mask_length + '%' }"
+              >
+                chunk{{ CACHE_ALLOCATION.capacity_mask_length - n }}
+              </div>
+            </div>
+            <div>
+              <!--right table-->
+              <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.RTCore" :key="index">
+                <div class="policyDisabledBlock" v-if="index === 0"></div>
+                <HexBlockRangeSelector
+                  :model-value="POLICY.CLOS_MASK"
+                  @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
+                  :isVcat="false"
+                  :max="CACHE_ALLOCATION.capacity_mask_length"
+                />
+              </div>
+              <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.Standard" :key="index">
+                <div class="policyDisabledBlock" v-if="index === 0"></div>
+                <HexBlockRangeSelector
+                  :model-value="POLICY.CLOS_MASK"
+                  @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
+                  :isVcat="false"
+                  :max="CACHE_ALLOCATION.capacity_mask_length"
+                />
+              </div>
+              <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.VCAT" :key="index">
+                <div class="policyDisabledBlock" v-if="index === 0"></div>
+                <HexBlockRangeSelector
+                  :model-value="POLICY.CLOS_MASK"
+                  @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
+                  :isVcat="true"
+                  :max="CACHE_ALLOCATION.capacity_mask_length"
+                />
+              </div>
+            </div>
+            <div class="pt-4 ps-2">
+              Note: each chunk is
+              {{ CACHE_ALLOCATION.cache_size / CACHE_ALLOCATION.capacity_mask_length / 1024 }}KB
+            </div>
           </div>
         </div>
-        <div class="flex-grow-1">
-          <div class="d-flex rightTitle">
-            <!--right title-->
-            <div
-              v-for="n in CACHE_ALLOCATION.capacity_mask_length"
-              class="chunkTitle"
-              :style="{ width: 100 / CACHE_ALLOCATION.capacity_mask_length + '%' }"
-            >
-              chunk{{ CACHE_ALLOCATION.capacity_mask_length - n }}
-            </div>
-          </div>
-          <div>
-            <!--right table-->
-            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.RTCore">
-              <div class="policyDisabledBlock" v-if="index === 0"></div>
-              <HexBlockRangeSelector
-                :model-value="POLICY.CLOS_MASK"
-                @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
-                :isVcat="false"
-                :max="CACHE_ALLOCATION.capacity_mask_length"
-              />
-            </div>
-            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.Standard">
-              <div class="policyDisabledBlock" v-if="index === 0"></div>
-              <HexBlockRangeSelector
-                :model-value="POLICY.CLOS_MASK"
-                @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
-                :isVcat="false"
-                :max="CACHE_ALLOCATION.capacity_mask_length"
-              />
-            </div>
-            <div v-for="(POLICY, index) in CACHE_ALLOCATION.data.VCAT">
-              <div class="policyDisabledBlock" v-if="index === 0"></div>
-              <HexBlockRangeSelector
-                :model-value="POLICY.CLOS_MASK"
-                @update:model-value="setClosMask(CACHE_ALLOCATION, POLICY, $event)"
-                :isVcat="true"
-                :max="CACHE_ALLOCATION.capacity_mask_length"
-              />
-            </div>
-          </div>
-          <div class="pt-4 ps-2">
-            Note: each chunk is
-            {{ CACHE_ALLOCATION.cache_size / CACHE_ALLOCATION.capacity_mask_length / 1024 }}KB
-          </div>
-        </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 

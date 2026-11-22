@@ -70,7 +70,7 @@ i18n.useLocal(localizeEn)
 
 export default {
   name: 'ConfigForm',
-  components: { Icon, Minus, VueForm, CAT, VUART, cpu_affinity, IVSHMEM_REGION },
+  components: { Icon, Minus, VueForm },
   emits: ['scenarioConfigFormDataUpdate', 'deleteVM', 'vmNameChange', 'updateCpuAffinity'],
   props: {
     currentActiveVMID: { type: Number },
@@ -138,9 +138,11 @@ export default {
       this.$emit('deleteVM')
     },
     dataChange({ newValue, oldValue }) {
-      let newID = newValue.hasOwnProperty('@id') ? newValue['@id'] : -1
-      let oldID = oldValue.hasOwnProperty('@id') ? oldValue['@id'] : -1
-      let vmType = newValue.hasOwnProperty('vm_type') ? newValue['vm_type'] : ''
+      let newID = Object.prototype.hasOwnProperty.call(newValue, '@id') ? newValue['@id'] : -1
+      let oldID = Object.prototype.hasOwnProperty.call(oldValue, '@id') ? oldValue['@id'] : -1
+      let vmType = Object.prototype.hasOwnProperty.call(newValue, 'vm_type')
+        ? newValue['vm_type']
+        : ''
 
       if (newID === oldID) {
         // skip hv settings

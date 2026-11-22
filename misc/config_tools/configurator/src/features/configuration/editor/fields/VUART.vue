@@ -1,6 +1,6 @@
 <template>
   <div class="VUART_SETTINGS" v-if="defaultVal && defaultVal.length > 0">
-    <div class="VUART_SETTING" v-for="(VUARTConn, index) in defaultVal">
+    <div class="VUART_SETTING" v-for="(VUARTConn, index) in defaultVal" :key="index">
       <div class="VUART_SETTING_CONTENT">
         <b style="margin-bottom: 2rem">Connection_{{ index + 1 }}</b>
 
@@ -221,13 +221,13 @@ export default {
   },
   watch: {
     rootFormData: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         this.defaultVal = vueUtils.getPathVal(newValue, this.curNodePath)
       },
       deep: true,
     },
     defaultVal: {
-      handler(newValue, oldValue) {
+      handler(newValue, _oldValue) {
         // Note: `newValue` will be equal to `oldValue` here
         // on nested mutations as long as the object itself
         // hasn't been replaced.

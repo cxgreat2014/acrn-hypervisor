@@ -12,7 +12,7 @@
                   v-model="currentSelectedBoard"
                   :disabled="imported"
                 >
-                  <option v-for="board in boardHistory" :value="board">
+                  <option v-for="board in boardHistory" :value="board" :key="board">
                     {{ board }}
                   </option>
                 </select>
@@ -81,11 +81,11 @@ export default {
     },
     board: {
       type: Object,
-      default: {},
+      default: () => ({}),
     },
     schemas: {
       type: Object,
-      default: {},
+      default: () => ({}),
     },
   },
   emits: ['boardUpdate'],
@@ -216,6 +216,8 @@ export default {
           biosinfo.splice(revindex, 1)
           biosinfo.splice(infoindex + 1, 0, temp)
         }
+        // The board snapshot is shared with the store, so it is reformatted in place.
+        // eslint-disable-next-line vue/no-mutating-props
         this.board.BIOS_INFO = biosinfo.join('\n')
       }
       // add a ":" in line "Base Board Information"
@@ -228,6 +230,8 @@ export default {
             }
           }
         }
+        // The board snapshot is shared with the store, so it is reformatted in place.
+        // eslint-disable-next-line vue/no-mutating-props
         this.board.BASE_BOARD_INFO = boardinfo.join('\n')
       }
     },
