@@ -11,9 +11,12 @@ import {waitUntil as rawWaitUntil, WebDriverClient} from './webdriver.js'
 
 const E2E_TIMEOUT_SCALE = Math.max(
     1, Number.parseFloat(process.env.E2E_TIMEOUT_SCALE || '1') || 1)
+const E2E_POLL_INTERVAL = Math.max(
+    10, Number.parseInt(process.env.E2E_POLL_INTERVAL_MS || '100', 10) || 100)
 
 function waitUntil(callback, options = {}) {
     return rawWaitUntil(callback, {
+        interval: E2E_POLL_INTERVAL,
         ...options,
         timeout: (options.timeout ?? 30000) * E2E_TIMEOUT_SCALE,
     })
@@ -90,6 +93,20 @@ async function clickElement(driver, element, {selector, text, root} = {}) {
     }
 }
 
+// Wait until the viewport size has stayed the same for three consecutive
+// polls, e.g. after a maximize or restore that the window manager animates.
+async function waitForSettledViewport(driver) {
+    let previous = ''
+    let stable = 0
+    await waitUntil(async () => {
+        const size = await driver.executeScript(
+            'return window.innerWidth + "x" + window.innerHeight')
+        stable = size === previous ? stable + 1 : 0
+        previous = size
+        return stable >= 2
+    }, {message: 'the window size to settle'})
+}
+
 async function clickByText(driver, selector, text) {
     return waitUntil(async () => {
         const elements = await driver.findElements(selector)
@@ -139,10 +156,16 @@ async function expandAccordion(driver, title) {
         if ((await driver.text(button)).includes(title)) {
             if (await driver.attribute(button, 'aria-expanded') !== 'true') {
                 await clickElement(driver, button, {selector: '.accordion-button', text: title})
+                // aria-expanded flips when the Bootstrap collapse starts. Also
+                // wait for its height transition (.collapsing) to end: a click
+                // on a control that is still clipped by the growing body can
+                // land on another element and be lost.
                 await waitUntil(async () => driver.executeScript(`
                     const button = Array.from(document.querySelectorAll('.accordion-button'))
                         .find(item => item.textContent.includes(arguments[0]));
-                    return Boolean(button && button.getAttribute('aria-expanded') === 'true');
+                    const body = button?.closest('.accordion-item')?.querySelector('.accordion-collapse');
+                    return Boolean(button && button.getAttribute('aria-expanded') === 'true' &&
+                        !body?.classList.contains('collapsing'));
                 `, [title]), {
                     message: `${title} accordion to expand`
                 })
@@ -1256,10 +1279,14 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
             message: 'the application to remain responsive after changing window size'
         })
+        await waitForSettledViewport(driver)
         await driver.click(controls[1])
         await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
             message: 'the application to remain responsive after restoring window size'
         })
+        // The next test in this shard clicks by coordinates; let the window
+        // manager finish resizing first so the click is not lost.
+        await waitForSettledViewport(driver)
     })
 
     test('creates a new working folder, imports a Board, and saves a new Scenario', async () => {

@@ -12,9 +12,12 @@ import {waitUntil as rawWaitUntil} from './webdriver.js'
 const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf'
 const E2E_TIMEOUT_SCALE = Math.max(
     1, Number.parseFloat(process.env.E2E_TIMEOUT_SCALE || '1') || 1)
+const E2E_POLL_INTERVAL = Math.max(
+    10, Number.parseInt(process.env.E2E_POLL_INTERVAL_MS || '100', 10) || 100)
 
 function waitUntil(callback, options = {}) {
     return rawWaitUntil(callback, {
+        interval: E2E_POLL_INTERVAL,
         ...options,
         timeout: (options.timeout ?? 30000) * E2E_TIMEOUT_SCALE,
     })
@@ -121,7 +124,13 @@ async function expandAccordion(driver, title) {
     const button = await findVisibleByText(driver, '.accordion-button', title)
     if (await driver.attribute(button, 'aria-expanded') !== 'true') {
         await clickElement(driver, button, {selector: '.accordion-button', text: title})
-        await waitUntil(async () => await driver.attribute(button, 'aria-expanded') === 'true', {
+        // Also wait for the Bootstrap height transition (.collapsing) so a
+        // following click does not hit a control that is still clipped.
+        await waitUntil(async () => await driver.attribute(button, 'aria-expanded') === 'true' &&
+            await driver.executeScript(`
+                const body = arguments[0].closest('.accordion-item')?.querySelector('.accordion-collapse');
+                return !body?.classList.contains('collapsing');
+            `, [{[ELEMENT_KEY]: button}]), {
             message: `${title} accordion to expand`
         })
     }
