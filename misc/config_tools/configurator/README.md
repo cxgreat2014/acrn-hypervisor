@@ -316,7 +316,8 @@ yarn test:e2e
 ```
 
 On Linux the command runs `tests/e2e/configurator.e2e.js` in isolated parallel
-shards and then runs `tests/e2e/browser.e2e.js`; see
+shards and runs `tests/e2e/browser.e2e.js` as soon as the first shard
+finishes; see
 [Parallelism and timeouts](#parallelism-and-timeouts). On Windows it runs only
 `tests/e2e/windows.e2e.js`, which skips itself on other hosts.
 
@@ -383,22 +384,34 @@ tests at `E2E_SHARDS=2` (287 s), `E2E_SHARDS=3` (twice, 215-225 s) and
 
 `yarn test:e2e` runs `scripts/e2e-parallel.cjs`. On Linux it starts
 `E2E_SHARDS` native workers with isolated `HOME` and `XDG_*` directories,
-ports, and artifact files, then runs the browser suite after the native
-workers finish so three WebKit processes do not compete for the display. On
-Windows the single WebView2 suite runs as one job.
+ports, and artifact files. The tests are split by their recorded durations
+(longest first) so the shards finish together; without recorded durations they
+fall back to a round-robin split. The browser suite starts in the lane of the
+first native worker that finishes, so no more than `E2E_SHARDS` WebKit
+processes share the display. Only a worker whose WebDriver session was lost is
+retried, once; the other workers keep their results. The run fails unless
+every native test ran in exactly one shard. The runner ends with a per-job
+summary, the ten slowest tests, and the retries. On Windows the single
+WebView2 suite runs as one job, without timings, manifests or retries of other
+jobs.
 
-- `E2E_SHARDS` overrides the native shard count (1-8). The measured default is
-  **2** on Linux and 1 on Windows. Wall time drops with more shards (about
-  333 s at 2, 262 s at 3, 196 s at 4, and 180 s at 5 in the measured matrix),
-  at the cost of more flake risk on a smaller host.
+- `E2E_SHARDS` overrides the native shard count (1-8). The default is **2** on
+  Linux and fixed at 1 on Windows. Three and four shards were faster in
+  preliminary measurements on a loaded 20-thread WSLg host (about 200 s and
+  160 s against about 260 s for two shards), but both failed a UI race before
+  the latest fixes, so the default favors stability; see
+  [`scripts/README.md`](scripts/README.md#shard-count).
+- `E2E_BALANCE=round-robin` ignores the recorded durations in
+  `test-results/e2e/timings.json` and uses the fixed `ordinal % E2E_SHARDS`
+  split.
+- `E2E_POLL_INTERVAL_MS` sets the poll interval of the native and browser
+  `waitUntil` helpers (default 100).
 - `E2E_TIMEOUT_SCALE` multiplies the `waitUntil` timeouts in both the native
   and browser suites (default 1). A scale of 2 did not clear the measured
   UI-race failures, so raise it only for a known slow host.
 
-The matrix that established the default was taken before the click and dialog
-fixes; after those fixes Xvfb passed 90/90 at 2, 3, and 4 shards. The default
-stays at 2 to keep headroom on a typical host, and `E2E_SHARDS` can raise it.
-The full shard matrix is in [`scripts/README.md`](scripts/README.md).
+The design, the measurements behind the defaults, and the earlier Xvfb shard
+matrix are in [`scripts/README.md`](scripts/README.md).
 
 The native suite uses temporary working directories. The Linux suite also
 isolates the home and configuration directories through `XDG_CONFIG_HOME`. On
@@ -422,6 +435,8 @@ The following environment variables override defaults:
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `E2E_SHARDS` | Native shard count (1-8) | 2 on Linux, fixed at 1 on Windows |
+| `E2E_BALANCE` | `round-robin` ignores the recorded test durations | timing-balanced when durations exist |
+| `E2E_POLL_INTERVAL_MS` | Poll interval of the native and browser `waitUntil` helpers | 100 |
 | `E2E_TIMEOUT_SCALE` | Multiplier for E2E `waitUntil` timeouts | 1 |
 | `TAURI_E2E_BINARY` | Configurator application under test | `src-tauri/target/release/acrn-configurator[.exe]` |
 | `TAURI_DRIVER` | Tauri WebDriver adapter | `tauri-driver` |
