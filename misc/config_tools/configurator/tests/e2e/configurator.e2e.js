@@ -407,6 +407,38 @@ async function diagnosticMessages(driver) {
     return driver.executeScript('return (window.__e2eDiagnostics || []).slice(-30)')
 }
 
+/**
+ * Run an async script with the mounted application's global services. The
+ * native platform ports expose a few defensive branches that no user gesture
+ * reaches (missing files, non-string history payloads, denied workspaces);
+ * driving the ports keeps those checks in the real Tauri build.
+ */
+async function runAppScript(driver, body, args = []) {
+    const script = `
+        const done = arguments[arguments.length - 1];
+        const args = Array.prototype.slice.call(arguments, 0, arguments.length - 1);
+        const app = document.querySelector('#app') && document.querySelector('#app').__vue_app__;
+        if (!app) { done({error: 'the Vue application is not mounted'}); return; }
+        const globals = app.config.globalProperties;
+        (async () => {
+            try {
+                ${body}
+            } catch (error) {
+                return {__appScriptError: String((error && error.stack) || error)};
+            }
+        })().then(value => done({value}))
+            .catch(error => done({error: String((error && error.stack) || error)}));
+    `
+    const result = await driver.executeAsyncScript(script, args)
+    if (result.error) {
+        throw new Error(result.error)
+    }
+    if (result.value && result.value.__appScriptError) {
+        throw new Error(result.value.__appScriptError)
+    }
+    return result.value
+}
+
 async function captureCoverage(driver) {
     if (process.env.E2E_COVERAGE !== 'true') {
         return
@@ -3702,5 +3734,129 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             (await currentScenarioData(driver)).hv.CACHE_REGION?.CACHE_ALLOCATION?.length > 0, {
             message: 'the CAT defaults to populate CACHE_REGION from nothing'
         })
+    })
+
+    test('ships a Content Security Policy without the eval token', async () => {
+        const config = JSON.parse(await fs.readFile(
+            path.join(packageRoot, 'src-tauri', 'tauri.conf.json'), 'utf8'))
+        for (const policyName of ['csp', 'devCsp']) {
+            const policy = config.app.security[policyName]
+            const scriptDirective = policy.split(';')
+                .map(directive => directive.trim())
+                .find(directive => directive.startsWith('script-src'))
+            assert.ok(scriptDirective, `${policyName} must keep an explicit script-src directive`)
+            const tokens = scriptDirective.split(/\s+/)
+            assert.ok(!tokens.includes("'unsafe-eval'"),
+                `${policyName} must not allow arbitrary eval: ${scriptDirective}`)
+            // 'wasm-unsafe-eval' is the CSP Level 3 WebAssembly capability that
+            // Pyodide needs; it does not permit JavaScript eval().
+            assert.ok(tokens.includes("'wasm-unsafe-eval'"),
+                `${policyName} must allow Pyodide to compile WebAssembly: ${scriptDirective}`)
+        }
+    })
+
+    test('redirects away from working folders outside the approved history', async () => {
+        const unapproved = path.join(temporaryRoot, 'not-approved')
+        await fs.mkdir(unapproved, {recursive: true})
+        await driver.executeScript(`
+            window.location.hash = '#/config/' + encodeURIComponent(arguments[0]);
+        `, [unapproved])
+        await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
+            timeout: 30000,
+            message: 'the Welcome route after a denied working folder',
+        })
+        assert.ok(!(await driver.bodyText()).includes(`Working folder: ${unapproved}`),
+            'a folder outside the recent history must not open')
+    })
+
+    test('covers Tauri platform ports and approved or denied workspace paths', async () => {
+        const outcome = await runAppScript(driver, `
+            const platform = globals.$platform;
+            const folder = args[0];
+            const scenario = args[1];
+            const out = {};
+            const invoke = window.__TAURI_INTERNALS__.invoke;
+            try {
+                out.home = await platform.getHome();
+                out.join = platform.fs.join('a', '/b');
+                out.defaultList = (await platform.fs.list(folder)).length;
+                out.recursiveList = (await platform.fs.list(folder, true)).length;
+                out.read = (await platform.fs.readText(scenario)).slice(0, 12);
+                try {
+                    await platform.fs.removeFile(folder + 'missing.txt');
+                    out.missingRemove = 'resolved';
+                } catch (error) {
+                    out.missingRemove = String(error);
+                }
+                try {
+                    await platform.fs.list(folder + 'missing-directory');
+                    out.missingList = 'resolved';
+                } catch (error) {
+                    out.missingList = String(error);
+                }
+                try {
+                    await platform.fs.openWorkingFolder('/definitely/not/approved');
+                    out.openDenied = 'resolved';
+                } catch (error) {
+                    out.openDenied = String(error);
+                }
+
+                out.history = await platform.history.get('Board');
+                await platform.history.add('Scenario', scenario);
+                out.historyAfterAdd = await platform.history.get('Scenario');
+
+                await window.__TAURI_INTERNALS__.invoke('e2e_set_dialog_response', {open: null, confirm: false});
+                try {
+                    await platform.fs.approveWorkingFolder(folder + 'approved-check');
+                    out.approveDenied = 'resolved';
+                } catch (error) {
+                    out.approveDenied = String(error);
+                }
+                await window.__TAURI_INTERNALS__.invoke('e2e_set_dialog_response', {open: null, confirm: true});
+                out.approved = await platform.fs.approveWorkingFolder(folder + 'approved-check');
+
+                await window.__TAURI_INTERNALS__.invoke('e2e_set_dialog_response', {open: null, confirm: false});
+                out.directoryPicker = await platform.dialog.open({directory: true});
+                out.filterPicker = await platform.dialog.open({});
+                out.titledPicker = await platform.dialog.open({
+                    title: 'Pick a scenario',
+                    filters: [{name: 'XML', extensions: ['xml']}],
+                });
+
+                try {
+                    await platform.window.openDevtools();
+                    out.openDevtools = 'resolved';
+                } catch (error) {
+                    out.openDevtools = String(error);
+                }
+                out.supportsDevtools = platform.supportsDevtools;
+                return out;
+            } finally {
+                window.__TAURI_INTERNALS__.invoke = invoke;
+            }
+        `, [workingFolder, path.join(workingFolder, 'scenario.xml')])
+
+        assert.equal(outcome.join, 'a/b')
+        assert.ok(outcome.defaultList >= 1, 'listing a folder uses the default non-recursive flag')
+        assert.ok(outcome.recursiveList >= 1)
+        assert.ok(outcome.read.length > 0)
+        assert.ok(outcome.missingRemove.length > 0,
+            'removing a non-artifact file must be rejected')
+        assert.ok(/not a Configurator artifact|No such file|does not exist/.test(
+            outcome.missingRemove), outcome.missingRemove)
+        assert.ok(outcome.missingList.length > 0)
+        assert.ok(outcome.openDenied.includes('not in the Configurator')
+            || outcome.openDenied.includes('No such file'), outcome.openDenied)
+        assert.ok(Array.isArray(outcome.history))
+        assert.ok(outcome.historyAfterAdd.includes(path.join(workingFolder, 'scenario.xml')))
+        assert.equal(outcome.approveDenied, 'The working folder was not approved.')
+        assert.ok(outcome.approved.endsWith('approved-check'), outcome.approved)
+        assert.equal(outcome.directoryPicker, null)
+        assert.equal(outcome.filterPicker, null)
+        assert.equal(outcome.titledPicker, null)
+        assert.equal(outcome.supportsDevtools, false)
+        assert.equal(outcome.openDevtools, 'resolved',
+            'the developer-tools command stays registered as a release no-op')
+        assert.ok(outcome.home.length > 0)
     })
 })

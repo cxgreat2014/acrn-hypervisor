@@ -359,6 +359,74 @@ async function diagnostics(driver) {
     return driver.executeScript('return (window.__browserE2eDiagnostics || []).slice(-30)')
 }
 
+/**
+ * Run an async script inside the page with the application's global services
+ * (Pinia stores, platform ports and the engine) already in scope. Several
+ * defensive guards and history races cannot be reached from the rendered UI
+ * without awkward timing; driving the shared stores keeps those checks in the
+ * real browser bundle instead of a mocked unit test.
+ */
+async function runAppScript(driver, body, args = []) {
+    const script = `
+        const done = arguments[arguments.length - 1];
+        const args = Array.prototype.slice.call(arguments, 0, arguments.length - 1);
+        const app = document.querySelector('#app') && document.querySelector('#app').__vue_app__;
+        if (!app) { done({error: 'the Vue application is not mounted'}); return; }
+        const globals = app.config.globalProperties;
+        (async () => {
+            try {
+                ${body}
+            } catch (error) {
+                // WebKitWebDriver drops the async callback when the wrapped
+                // promise rejects, so surface failures as a normal value.
+                return {__appScriptError: String((error && error.stack) || error)};
+            }
+        })().then(value => done({value}))
+            .catch(error => done({error: String((error && error.stack) || error)}));
+    `
+    const result = await driver.executeAsyncScript(script, args)
+    if (result.error) {
+        throw new Error(result.error)
+    }
+    if (result.value && result.value.__appScriptError) {
+        throw new Error(result.value.__appScriptError)
+    }
+    return result.value
+}
+
+/**
+ * Production Vue builds do not expose __vueParentComponent on DOM nodes, so
+ * walk the mounted component tree to reach the Config view that owns the
+ * guarded save/delete helpers.
+ */
+function configComponentProxy() {
+    return `
+        const findComponentByName = (name) => {
+            const walk = (vnode) => {
+                if (!vnode) return null;
+                const instance = vnode.component;
+                if (instance) {
+                    const typeName = instance.type && (instance.type.name || instance.type.__name);
+                    if (typeName === name) return instance.proxy;
+                    const nested = walk(instance.subTree);
+                    if (nested) return nested;
+                }
+                const children = vnode.children;
+                if (Array.isArray(children)) {
+                    for (const child of children) {
+                        const nested = walk(child);
+                        if (nested) return nested;
+                    }
+                }
+                return null;
+            };
+            return walk(app._container && app._container._vnode);
+        };
+        const proxy = findComponentByName('Config');
+        if (!proxy) throw new Error('the Config component is not mounted');
+    `
+}
+
 let capturedCoverage = null
 
 async function captureCoverage(driver) {
@@ -937,5 +1005,1223 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             `the window controls must opt out of the drag region: ${JSON.stringify(controlBar)}`)
         assert.equal(controlBar.children, 3,
             'browser mode must not render the developer tools button')
+    })
+
+    test('covers Config component guards that the rendered form cannot reach', async () => {
+        // Mount the Hypervisor Advanced form so the CAT controls exist in the
+        // component tree as well as the Config view itself.
+        await selectTab(driver, 'Hypervisor')
+        await driver.click(await driver.findElement('.aTab'))
+        await waitForBody(driver, text => text.includes('Cache Allocation Technology'), {
+            message: 'the CAT panel for the Hypervisor Advanced form',
+        })
+        const outcome = await runAppScript(driver, `
+            ${configComponentProxy()}
+            const store = globals.$pinia._s.get('scenario');
+            const out = {};
+            const saved = {
+                doc: store.doc,
+                board: store.board,
+                activeVmId: store.activeVmId,
+                saving: proxy.saving,
+                confirm: store.$platform.dialog.confirm,
+                updateActiveForm: store.updateActiveForm,
+            };
+            try {
+                out.activeSchema = Boolean(proxy.currentFormSchema);
+                out.activeFormData = Boolean(proxy.currentFormData);
+                out.errors = typeof proxy.errors;
+                out.haveData = proxy.scenarioHaveData;
+
+                proxy.currentBoardManu = '';
+                proxy.CurrentBoardProd = '';
+                store.board = {name: 'synthetic.board.xml', content: 'BIOS Information\\n'};
+                proxy.updateCurrentBoardInfo();
+                out.withoutInfo = {
+                    file: proxy.currentBoardFile,
+                    manufacturer: proxy.currentBoardManu,
+                    product: proxy.CurrentBoardProd,
+                };
+                store.board = {
+                    name: 'synthetic.board.xml',
+                    content: 'Manufacturer: ACME Corporation\\nProduct Name: Synthetic Board\\n',
+                };
+                proxy.updateCurrentBoardInfo();
+                out.withInfo = {
+                    manufacturer: proxy.currentBoardManu,
+                    product: proxy.CurrentBoardProd,
+                };
+                store.board = saved.board;
+
+                store.doc = {hv: {}, vm: [{'@id': 0, name: '   ', load_order: 'POST_LAUNCHED_VM'}]};
+                out.emptyName = proxy.confirmVmName();
+                store.doc = {hv: {}, vm: [
+                    {'@id': 0, name: 'DUPLICATE'},
+                    {'@id': 1, name: 'DUPLICATE'},
+                ]};
+                out.duplicateName = proxy.confirmVmName();
+                store.doc = {hv: {}};
+                out.noVmList = proxy.confirmVmName();
+
+                proxy.saving = true;
+                out.reentrantSave = await proxy.saveScenario();
+                proxy.saving = saved.saving;
+
+                store.activeVmId = -1;
+                let confirmations = 0;
+                store.$platform.dialog.confirm = async () => {
+                    confirmations += 1;
+                    return true;
+                };
+                await proxy.deleteVM();
+                out.deleteWithoutActiveVm = confirmations;
+                store.$platform.dialog.confirm = saved.confirm;
+
+                store.doc = {hv: {}, vm: [{'@id': 2, name: 'VM2', load_order: 'POST_STD_VM'}]};
+                let updates = 0;
+                store.updateActiveForm = () => {
+                    updates += 1;
+                };
+                proxy.updateCpuAffinity(9);
+                out.cpuAffinityMissing = updates;
+                proxy.updateCpuAffinity(2);
+                out.cpuAffinityFound = updates;
+                store.updateActiveForm = saved.updateActiveForm;
+
+                const cat = findComponentByName('CAT');
+                out.catFound = Boolean(cat);
+                if (cat) {
+                    const savedCat = {root: cat.rootFormData, info: cat.CAT_INFO};
+                    const catDoc = store.doc;
+                    cat.rootFormData = {};
+                    out.catDefault = cat.formDataProxy('RDT_ENABLED');
+                    out.catCreatedParent = JSON.parse(JSON.stringify(cat.rootFormData));
+                    cat.rootFormData = {FEATURES: {RDT: {}}};
+                    out.catExistingParent = cat.formDataProxy('CDP_ENABLED');
+                    store.doc = null;
+                    cat.rootFormData = {FEATURES: {RDT: {}}};
+                    cat.updateCatInfo();
+                    out.catFallbackRegions = cat.CAT_INFO.regions.length;
+                    store.doc = catDoc;
+                    cat.rootFormData = savedCat.root;
+                    cat.CAT_INFO = savedCat.info;
+                }
+
+                const configForm = findComponentByName('ConfigForm');
+                out.configFormFound = Boolean(configForm);
+                if (configForm) {
+                    const savedNameCache = configForm.vmNameCache;
+                    configForm.vmNameCache = 'unchanged';
+                    configForm.dataChange({
+                        newValue: {'@id': 5, name: 'unchanged', vm_type: 'RTVM'},
+                        oldValue: {'@id': 5, name: 'unchanged'},
+                    });
+                    out.configFormSameName = configForm.vmNameCache;
+                    configForm.dataChange({
+                        newValue: {'@id': 6, name: 'new-name'},
+                        oldValue: {'@id': 5, name: 'old-name'},
+                    });
+                    out.configFormSwitched = configForm.vmNameCache;
+                    configForm.vmNameCache = savedNameCache;
+                }
+
+                out.confirmWithoutVm = proxy.$options.methods.confirmVmName.call({scenario: {}});
+                const newScenario = findComponentByName('NewScenario');
+                out.newScenarioFound = Boolean(newScenario);
+                if (newScenario) {
+                    const savedTemplate = newScenario.scenarioTemplate;
+                    const savedAlert = window.alert;
+                    window.alert = () => {};
+                    newScenario.scenarioTemplate = 'bogus-template';
+                    newScenario.createNewScenario();
+                    window.alert = savedAlert;
+                    newScenario.scenarioTemplate = savedTemplate;
+                    out.unknownTemplateHandled = true;
+                }
+                const scenarioPanel = findComponentByName('Scenario');
+                out.scenarioPanelFound = Boolean(scenarioPanel);
+                if (scenarioPanel) {
+                    scenarioPanel.checkAndLoadScenario();
+                    scenarioPanel.showOverwriteMessage = false;
+                    out.scenarioDefaultArg = true;
+                }
+
+                out.reportDiskFailure = proxy.formatSaveReport({
+                    success: false,
+                    needSaveLaunchScript: false,
+                    steps: [{id: 'writeScenario', status: 'failed'}],
+                    error: new Error('disk full'),
+                });
+                out.reportValidationFailure = proxy.formatSaveReport({
+                    success: false,
+                    needSaveLaunchScript: false,
+                    steps: [],
+                    error: new Error('validation failed'),
+                });
+                out.showSaveError = proxy.showSaveError('Please add at least one VM');
+                out.xml = proxy.scenarioToXML({hv: {}});
+                out.translated = proxy.translateErrors(
+                    {syntactic_errors: [], semantic_errors: []}, {vm: []});
+                out.sameDocumentUpdate = await proxy.scenarioUpdate(store.doc);
+
+                return out;
+            } finally {
+                store.doc = saved.doc;
+                store.board = saved.board;
+                store.activeVmId = saved.activeVmId;
+                proxy.saving = saved.saving;
+                store.$platform.dialog.confirm = saved.confirm;
+                store.updateActiveForm = saved.updateActiveForm;
+            }
+        `)
+
+        assert.ok(outcome.activeSchema, 'the active form schema must resolve')
+        assert.equal(outcome.activeFormData, true)
+        assert.equal(outcome.errors, 'object')
+        assert.equal(outcome.haveData, true)
+        assert.deepEqual(outcome.withoutInfo, {
+            file: 'Current file: synthetic.board.xml', manufacturer: '', product: '',
+        })
+        assert.equal(outcome.withInfo.manufacturer, 'Manufacturer: ACME Corporation\n')
+        assert.equal(outcome.withInfo.product, 'Product Name: Synthetic Board\n')
+        assert.ok(outcome.emptyName.includes('Every VM needs a non-empty name'))
+        assert.ok(outcome.duplicateName.includes('Multiple VMs have the same name: DUPLICATE'))
+        assert.equal(outcome.noVmList, false)
+        assert.ok(typeof outcome.reentrantSave === 'string')
+        assert.equal(outcome.deleteWithoutActiveVm, 0,
+            'deleting without an active VM must not ask for confirmation')
+        assert.equal(outcome.cpuAffinityMissing, 0)
+        assert.equal(outcome.cpuAffinityFound, 1)
+        assert.equal(outcome.catFound, true, 'the CAT field must be mounted')
+        assert.equal(outcome.catDefault, 'n')
+        assert.equal(outcome.catCreatedParent.FEATURES.RDT.RDT_ENABLED, 'n')
+        assert.equal(outcome.catExistingParent, 'n')
+        assert.equal(outcome.catFallbackRegions, 0)
+        assert.equal(outcome.configFormFound, true, 'the ConfigForm must be mounted')
+        assert.equal(outcome.configFormSameName, 'unchanged')
+        assert.equal(outcome.configFormSwitched, 'new-name')
+        assert.equal(outcome.confirmWithoutVm, false)
+        assert.equal(outcome.newScenarioFound, true)
+        assert.equal(outcome.unknownTemplateHandled, true)
+        assert.equal(outcome.scenarioPanelFound, true)
+        assert.equal(outcome.scenarioDefaultArg, true)
+        assert.ok(outcome.reportDiskFailure.includes('disk full'))
+        assert.ok(outcome.reportValidationFailure.includes('Please check your configuration'))
+        assert.ok(outcome.showSaveError.includes('Please add at least one VM'))
+        assert.ok(outcome.xml.startsWith('<?xml version="1.0" encoding="utf-8"?>'))
+        assert.deepEqual(outcome.translated, {})
+        assert.equal(outcome.sameDocumentUpdate ?? null, null,
+            'saving the same document again must skip the import path')
+    })
+
+    test('repairs a post-launched VM with no CPU affinity element', async () => {
+        const changed = await runAppScript(driver, `
+            const store = globals.$pinia._s.get('scenario');
+            const vm = store.doc && Array.isArray(store.doc.vm)
+                ? store.doc.vm.find(item => item.load_order === 'POST_LAUNCHED_VM')
+                : null;
+            if (!vm) return {found: false};
+            vm.cpu_affinity = null;
+            // Changing the active VM remounts ConfigForm, which mounts the
+            // CPU-affinity field against the now-empty document value.
+            store.setActiveVm(vm['@id']);
+            return {found: true, name: vm.name};
+        `)
+        assert.equal(changed.found, true, 'the scenario must contain a post-launched VM')
+        await waitUntil(async () => (await driver.findElements('.tabContent .cpu_affinity')).length > 0, {
+            message: 'the repaired CPU affinity field',
+        })
+        const repairs = await runAppScript(driver, `
+            const findComponentByName = (name) => {
+                const walk = (vnode) => {
+                    if (!vnode) return null;
+                    const instance = vnode.component;
+                    if (instance) {
+                        const typeName = instance.type &&
+                            (instance.type.name || instance.type.__name);
+                        if (typeName === name) return instance.proxy;
+                        const nested = walk(instance.subTree);
+                        if (nested) return nested;
+                    }
+                    const children = vnode.children;
+                    if (Array.isArray(children)) {
+                        for (const child of children) {
+                            const nested = walk(child);
+                            if (nested) return nested;
+                        }
+                    }
+                    return null;
+                };
+                const app = document.querySelector('#app').__vue_app__;
+                return walk(app._container && app._container._vnode);
+            };
+            const out = {};
+            for (const [name, method] of [
+                ['Network', 'addVirtioNetwork'],
+                ['VirtioInput', 'addVirtioInput'],
+                ['Console', 'addVirtioConsole'],
+                ['GPU', 'addVirtioGPU'],
+            ]) {
+                const component = findComponentByName(name);
+                if (!component) {
+                    out[name] = 'missing';
+                    continue;
+                }
+                const savedValue = component.defaultVal;
+                component.defaultVal = undefined;
+                component[method]();
+                out[name] = Array.isArray(component.defaultVal);
+                component.defaultVal = savedValue;
+            }
+            return out;
+        `)
+        assert.deepEqual(repairs, {
+            Network: true,
+            VirtioInput: true,
+            Console: true,
+            GPU: true,
+        })
+    })
+
+    test('covers WebMock filesystem, history and window ports', async () => {
+        const outcome = await runAppScript(driver, `
+            const platform = globals.$platform;
+            const out = {};
+            out.joinEmpty = platform.fs.join();
+            out.joinWindows = platform.fs.join('C:\\\\base', '/nested', 'child');
+            out.joinPosix = platform.fs.join('/home/axel/', 'p6');
+            out.joinTrailingBackslash = platform.fs.join('C:\\\\base\\\\', 'child');
+
+            try {
+                await platform.fs.list('C:\\\\Users\\\\Axel\\\\acrn-work\\\\missing-folder');
+                out.missingList = 'resolved';
+            } catch (error) {
+                out.missingList = String(error.message);
+            }
+            try {
+                await platform.fs.removeFile('C:\\\\Users\\\\Axel\\\\acrn-work\\\\missing.xml');
+                out.missingRemove = 'resolved';
+            } catch (error) {
+                out.missingRemove = String(error.message);
+            }
+
+            out.root = await platform.fs.list('');
+            try {
+                await platform.fs.list('x');
+                out.singleCharList = 'resolved';
+            } catch (error) {
+                out.singleCharList = String(error.message);
+            }
+            out.windowsRecursive = await platform.fs.list(
+                'C:\\\\Users\\\\Axel\\\\acrn-work', true);
+
+            await platform.fs.writeTextAtomic('/home/axel/store-check/a/file.txt', 'content');
+            await platform.fs.writeTextAtomic('/home/axel/store-check/a/file.txt', 'updated');
+            await platform.fs.writeTextAtomic('/home/axel/store-check/a/removable.txt', 'temporary');
+            await platform.fs.removeFile('/home/axel/store-check/a/removable.txt');
+            out.posixRecursive = await platform.fs.list('/home/axel/store-check', true);
+            out.posixFlat = await platform.fs.list('/home/axel/store-check');
+            out.posixFlatTrailing = await platform.fs.list('/home/axel/store-check/');
+            out.posixFile = await platform.fs.readText('/home/axel/store-check/a/file.txt');
+
+            await platform.history.add('Scenario', '/home/axel/store-check/a/file.txt');
+            await platform.history.add('Scenario', '/home/axel/store-check/a/file.txt');
+            out.history = await platform.history.get('Scenario');
+            out.home = await platform.getHome();
+            out.supportsDevtools = platform.supportsDevtools;
+
+            await platform.window.minimize();
+            await platform.window.toggleMaximize();
+            await platform.window.close();
+            await platform.window.openDevtools();
+            out.dialogOpen = await platform.dialog.open({directory: true});
+            return out;
+        `, [])
+
+        assert.equal(outcome.joinEmpty, '')
+        assert.equal(outcome.joinWindows, 'C:\\base\\nested\\child')
+        assert.equal(outcome.joinPosix, '/home/axel/p6')
+        assert.equal(outcome.joinTrailingBackslash, 'C:\\base\\child')
+        assert.ok(outcome.missingList.includes('Directory does not exist'), outcome.missingList)
+        assert.ok(outcome.missingRemove.includes('File does not exist'), outcome.missingRemove)
+        assert.ok(outcome.root.some(entry => entry.path === '/C:'),
+            'the root listing must expose the remembered Windows drive directory')
+        assert.ok(outcome.singleCharList.includes('Directory does not exist'),
+            outcome.singleCharList)
+        const myConfiguration = outcome.windowsRecursive
+            .find(entry => entry.path === 'C:\\Users\\Axel\\acrn-work\\MyConfiguration')
+        assert.ok(myConfiguration, 'the recursive Windows listing must expose the nested folder')
+        assert.ok(Array.isArray(myConfiguration.children) && myConfiguration.children.length > 0,
+            'a recursive listing must include nested children')
+        const posixDirectory = outcome.posixRecursive
+            .find(entry => entry.path === '/home/axel/store-check/a')
+        assert.ok(posixDirectory, 'the recursive POSIX listing must expose the nested folder')
+        assert.ok(posixDirectory.children.some(entry =>
+            entry.path === '/home/axel/store-check/a/file.txt'),
+        'the recursive POSIX listing must expose the written file')
+        assert.deepEqual(outcome.posixFlat.map(entry => entry.path), ['/home/axel/store-check/a'])
+        assert.deepEqual(outcome.posixFlatTrailing.map(entry => entry.path),
+            ['/home/axel/store-check/a'])
+        assert.equal(outcome.posixFile, 'updated')
+        assert.equal(outcome.history[0], '/home/axel/store-check/a/file.txt')
+        assert.equal(outcome.history.filter(entry =>
+            entry === '/home/axel/store-check/a/file.txt').length, 1,
+        'history additions must be de-duplicated')
+        assert.equal(outcome.home, HOME)
+        assert.equal(outcome.supportsDevtools, false)
+        assert.equal(outcome.dialogOpen, null,
+            'the browser file picker is a cancelled dialog')
+    })
+
+    test('covers workspace and validation store concurrency guards', async () => {
+        const outcome = await runAppScript(driver, `
+            const pinia = globals.$pinia;
+            const workspace = pinia._s.get('workspace');
+            const validation = pinia._s.get('validation');
+            const out = {};
+            const originalGet = workspace.$platform.history.get;
+            try {
+                out.initial = await workspace.loadHistory('Board');
+
+                workspace.$platform.history.get = () =>
+                    new Promise(resolve => setTimeout(() => resolve(['/stale.xml']), 60));
+                const pending = workspace.loadHistory('Board');
+                workspace.invalidate('Board');
+                out.stale = await pending;
+                out.storedAfterStale = workspace.histories.Board;
+                workspace.$platform.history.get = originalGet;
+
+                await workspace.addHistory('Board', '/home/axel/store-check/add.xml');
+                out.afterAdd = await workspace.$platform.history.get('Board');
+                await workspace.initialize();
+                out.homeDir = workspace.homeDir;
+                out.pathSeparator = workspace.pathSeparator;
+                const originalGetHome = workspace.$platform.getHome;
+                workspace.$platform.getHome = async () => '/home/axel';
+                await workspace.initialize();
+                out.posixHomeDir = workspace.homeDir;
+                out.posixSeparator = workspace.pathSeparator;
+                workspace.$platform.getHome = originalGetHome;
+                await workspace.initialize();
+
+                out.clearResult = validation.clear();
+                out.cleared = validation.errors;
+                const duplicateIssue = {message: 'issue', paths: ['/config/vm[1]/name']};
+                out.applied = validation.apply({
+                    syntactic_errors: [duplicateIssue, duplicateIssue],
+                    semantic_errors: [{message: 'hv issue', paths: ['/config/hv/name']}],
+                }, {vm: [{'@id': 4}]});
+                out.emptyTranslated = validation.apply(
+                    {syntactic_errors: [], semantic_errors: []}, {vm: []});
+
+                out.staleValidate = await validation.validate({
+                    boardXml: '', scenarioXml: '', doc: {vm: []},
+                    isCurrent: () => false,
+                    validateScenario: () => ({syntactic_errors: [], semantic_errors: []}),
+                });
+                let thrown = '';
+                try {
+                    await validation.validate({
+                        boardXml: '', scenarioXml: '', doc: {vm: []},
+                        isCurrent: () => true,
+                        validateScenario: () => {
+                            throw new Error('validation boom');
+                        },
+                    });
+                } catch (error) {
+                    thrown = error.message;
+                }
+                out.thrown = thrown;
+                out.staleThrow = await validation.validate({
+                    boardXml: '', scenarioXml: '', doc: {vm: []},
+                    isCurrent: () => false,
+                    validateScenario: () => {
+                        throw new Error('stale boom');
+                    },
+                });
+                return out;
+            } finally {
+                workspace.$platform.history.get = originalGet;
+            }
+        `)
+
+        assert.ok(Array.isArray(outcome.initial))
+        assert.equal(outcome.stale, null,
+            'a superseded history read must not replace the stored history')
+        assert.ok(outcome.storedAfterStale.length > 0)
+        assert.equal(outcome.afterAdd[0], '/home/axel/store-check/add.xml')
+        assert.equal(outcome.homeDir, HOME)
+        assert.equal(outcome.pathSeparator, '\\')
+        assert.equal(outcome.posixHomeDir, '/home/axel')
+        assert.equal(outcome.posixSeparator, '/')
+        assert.deepEqual(outcome.cleared, {})
+        assert.equal(outcome.applied[4].length, 1,
+            'duplicate issues for the same VM must be de-duplicated')
+        assert.equal(outcome.applied[-1][0].message, 'hv issue')
+        assert.deepEqual(outcome.emptyTranslated, {})
+        assert.equal(outcome.staleValidate, null)
+        assert.equal(outcome.thrown, 'validation boom')
+        assert.equal(outcome.staleThrow, null)
+    })
+
+    test('covers scenario store defensive paths end to end', async () => {
+        const outcome = await runAppScript(driver, `
+            const pinia = globals.$pinia;
+            const store = pinia._s.get('scenario');
+            const engine = store.$engine;
+            const platform = store.$platform;
+            const out = {};
+            const saved = {
+                board: store.board, schemas: store.schemas, doc: store.doc,
+                activeVmId: store.activeVmId, dirty: store.dirty,
+                saving: store.saving, userEditRevision: store.userEditRevision,
+                nextVmUid: store.nextVmUid,
+            };
+            const savedEngine = {
+                validate: engine.validate,
+                loadScenario: engine.loadScenario,
+                validateScenarioStructure: engine.validateScenarioStructure,
+                loadBoard: engine.loadBoard,
+                validateBoardStructure: engine.validateBoardStructure,
+                deriveSchema: engine.deriveSchema,
+                populateDefaults: engine.populateDefaults,
+                generateConfigSummary: engine.generateConfigSummary,
+                generateLaunchScript: engine.generateLaunchScript,
+            };
+            const savedFs = {
+                readText: platform.fs.readText,
+                writeTextAtomic: platform.fs.writeTextAtomic,
+                list: platform.fs.list,
+                removeFile: platform.fs.removeFile,
+            };
+            try {
+                out.resetRevision = store.invalidate();
+                store.reset();
+                out.empty = {
+                    activeSchema: store.activeSchema,
+                    activeFormData: store.activeFormData,
+                    groups: store.vmsByLoadOrder,
+                    names: store.vmNames,
+                    catView: store.getCatView(),
+                };
+                store.doc = {hv: {}, vm: [{name: 'x', load_order: 'UNKNOWN'}]};
+                out.unknownLoadOrder = store.vmsByLoadOrder;
+                store.doc = {hv: {}};
+                out.namesWithoutVm = store.vmNames;
+                out.formWithoutVm = store.activeFormData;
+                store.doc = {hv: {}, vm: [{'@id': 1, name: 'one'}]};
+                store.activeVmId = 1;
+                out.foundForm = store.activeFormData.name;
+                store.activeVmId = 9;
+                out.missingForm = store.activeFormData;
+                store.activeVmId = -1;
+                out.hvForm = store.activeFormData;
+                store.schemas = {HV: {}};
+                store.doc = {hv: {}, vm: [{'@id': 0, load_order: 'UNKNOWN'}]};
+                store.activeVmId = 0;
+                out.activeSchemaUnknown = store.activeSchema;
+                store.activeVmId = 9;
+                out.activeSchemaMissing = store.activeSchema;
+                store.activeVmId = -1;
+                store.schemas = null;
+
+                store.doc = null;
+                store.correctCatSwitches();
+                store.doc = {hv: {}};
+                store.correctCatSwitches();
+                out.createdCat = JSON.parse(JSON.stringify(store.doc.hv.FEATURES));
+                store.doc = {hv: {FEATURES: {RDT: {CDP_ENABLED: 'y', VCAT_ENABLED: 'y'}}}};
+                store.correctCatSwitches();
+                out.correctedCat = JSON.parse(JSON.stringify(store.doc.hv.FEATURES.RDT));
+
+                store.doc = {hv: {}};
+                store.board = null;
+                store.schemas = null;
+                out.catNoBoard = store.getCatView();
+                store.board = {name: 'b', content: '<x/>', CAT_INFO: []};
+                out.catNoSchemas = store.getCatView();
+                store.schemas = {};
+                out.catUnsupported = store.getCatView();
+                store.board = {
+                    name: 'b', content: '<x/>',
+                    CAT_INFO: [{level: 2, id: '0', processors: [], capacity_mask_length: 8}],
+                };
+                out.catDisabled = store.getCatView();
+                store.doc = {
+                    hv: {FEATURES: {RDT: {RDT_ENABLED: 'y'}}},
+                    vm: [{
+                        '@id': 0, name: 'POST_STD_VM1', load_order: 'POST_LAUNCHED_VM',
+                        vm_type: 'STD', uid: 1,
+                        cpu_affinity: {pcpu: [{pcpu_id: 0, real_time_vcpu: 'n'}]},
+                    }],
+                };
+                store.schemas = {};
+                store.board = {
+                    name: 'b', content: '<x/>',
+                    CAT_INFO: [{level: 2, id: '0', processors: [0], capacity_mask_length: 0}],
+                };
+                out.catEnabledWithoutVms = store.getCatView();
+                out.catZeroWidthPolicy = out.catEnabledWithoutVms.regions[0]
+                    .data.Standard[0].CLOS_MASK;
+                store.doc = {hv: {FEATURES: {RDT: {RDT_ENABLED: 'y'}}}};
+                out.catEnabledWithoutVmList = store.getCatView();
+
+                store.doc = {};
+                const revisionBefore = store.revision;
+                store.setClosMask({id: 'L2', level: 2}, {VM: 'VM1'}, '0x1');
+                out.closWithoutHv = store.revision === revisionBefore;
+                store.doc = {hv: {CACHE_REGION: {CACHE_ALLOCATION: [{
+                    CACHE_ID: 'L2', CACHE_LEVEL: 2,
+                    POLICY: [{VM: 'VM1', VCPU: 0, TYPE: 'Unified', CLOS_MASK: '0x1'}],
+                }]}}};
+                store.setClosMask({id: 'L2', level: 2}, {VM: 'VM1', VCPU: 0, TYPE: 'Unified'}, '0x1');
+                out.closSame = store.revision === revisionBefore;
+                store.saving = true;
+                store.setClosMask({id: 'L2', level: 2}, {VM: 'VM1', VCPU: 0, TYPE: 'Unified'}, '0x3');
+                out.closSaving = {
+                    dirty: store.dirty,
+                    mask: store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY[0].CLOS_MASK,
+                    userEdits: store.userEditRevision,
+                };
+                store.saving = false;
+                store.doc = {hv: {CACHE_REGION: null}};
+                store.setClosMask({id: 'L2', level: 2}, {VM: 'X', VCPU: 0, TYPE: 'Unified'}, '0x1');
+                out.cacheFromNull = store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY[0];
+                store.doc = {hv: {CACHE_REGION: {CACHE_ALLOCATION: [{
+                    CACHE_ID: 'L3', CACHE_LEVEL: 3, POLICY: null,
+                }]}}};
+                store.setClosMask({id: 'L4', level: 4}, {VM: 'Y', VCPU: 0, TYPE: 'Unified'}, '0x2');
+                out.cacheFromMissingPolicy = store.doc.hv.CACHE_REGION.CACHE_ALLOCATION
+                    .find(allocation => allocation.CACHE_ID === 'L4').POLICY[0];
+
+                store.loadBoard({name: 'b', content: '<x/>', CAT_INFO: []}, {HV: {}});
+                out.loadBoardActive = store.activeVmId;
+                store.load({hv: {}, vm: [{name: 'A', uid: 5, '@id': 0}]});
+                out.loaded = {nextVmUid: store.nextVmUid, activeVmId: store.activeVmId};
+                store.load({hv: {}});
+                out.loadedWithoutVm = Array.isArray(store.doc.vm) && store.doc.vm.length === 0;
+                store.load(null);
+                out.loadedNull = store.doc;
+
+                platform.fs.readText = async () => '<acrn-config/>';
+                engine.validateScenarioStructure = () => '';
+                engine.loadScenario = () => ({hv: {}, vm: [{name: 'Loaded', '@id': 0}]});
+                engine.validate = async () => ({syntactic_errors: [], semantic_errors: []});
+                store.board = {name: 'b', content: '<x/>', CAT_INFO: []};
+                store.schemas = {HV: {}};
+                out.loadedFromFile = await store.loadFromFile('/tmp/load.xml');
+                out.loadedFromFileName = out.loadedFromFile.vm[0].name;
+                out.notSelectedLoad = await store.loadFromFile('/tmp/load2.xml', () => false);
+                engine.validateScenarioStructure = () => 'broken structure';
+                let structureError = '';
+                try {
+                    await store.loadFromFile('/tmp/load3.xml');
+                } catch (error) {
+                    structureError = error.message;
+                }
+                out.structureError = structureError;
+                platform.fs.readText = async () => {
+                    throw new Error('scenario read failed');
+                };
+                let scenarioReadError = '';
+                try {
+                    await store.loadFromFile('/tmp/load4.xml');
+                } catch (error) {
+                    scenarioReadError = error.message;
+                }
+                out.scenarioReadError = scenarioReadError;
+
+                engine.validateScenarioStructure = () => '';
+                let releaseLoad;
+                platform.fs.readText = () => new Promise(resolve => {
+                    releaseLoad = () => resolve('<acrn-config/>');
+                });
+                const staleLoad = store.loadFromFile('/tmp/load5.xml');
+                store.invalidate();
+                releaseLoad();
+                out.staleLoad = await staleLoad;
+                let releaseLoadFailure;
+                platform.fs.readText = () => new Promise((resolve, reject) => {
+                    releaseLoadFailure = () => reject(new Error('late scenario read'));
+                });
+                const staleLoadFailure = store.loadFromFile('/tmp/load5b.xml');
+                store.invalidate();
+                releaseLoadFailure();
+                out.staleLoadFailure = await staleLoadFailure;
+                platform.fs.readText = async () => '<acrn-config/>';
+                out.defaultSelection = (await store.loadFromFile('/tmp/load6.xml')) !== null;
+                engine.loadScenario = () => ({hv: {}, vm: []});
+                engine.validateScenarioStructure = () => {
+                    store.invalidate();
+                    return '';
+                };
+                out.structureStale = await store.loadFromFile('/tmp/load7.xml');
+                engine.validateScenarioStructure = () => '';
+                engine.loadScenario = () => {
+                    store.invalidate();
+                    return {hv: {}, vm: []};
+                };
+                out.loadScenarioStale = await store.loadFromFile('/tmp/load8.xml');
+
+                engine.validateBoardStructure = () => '';
+                engine.loadBoard = ({xml}) => ({name: 'board.xml', content: xml, CAT_INFO: []});
+                platform.fs.readText = async () => '<board/>';
+                out.boardLoaded = await store.loadBoardFromFile('/tmp/board.board.xml');
+                out.notSelectedBoard = await store.loadBoardFromFile('/tmp/board2.board.xml', () => false);
+                engine.validateBoardStructure = () => 'bad board';
+                let boardStructureError = '';
+                try {
+                    await store.loadBoardFromFile('/tmp/board3.board.xml');
+                } catch (error) {
+                    boardStructureError = error.message;
+                }
+                out.boardStructureError = boardStructureError;
+                platform.fs.readText = async () => {
+                    throw new Error('board read failed');
+                };
+                let boardReadError = '';
+                try {
+                    await store.loadBoardFromFile('/tmp/board4.board.xml');
+                } catch (error) {
+                    boardReadError = error.message;
+                }
+                out.boardReadError = boardReadError;
+
+                engine.validateBoardStructure = () => '';
+                platform.fs.readText = async () => '<board/>';
+                engine.loadBoard = () => {
+                    store.invalidate();
+                    return {name: 'board.xml', content: '', CAT_INFO: []};
+                };
+                out.staleBoard = await store.loadBoardFromFile('/tmp/board5.board.xml');
+                let releaseBoard;
+                platform.fs.readText = () => new Promise((resolve, reject) => {
+                    releaseBoard = () => reject(new Error('late board read'));
+                });
+                const staleBoardFailure = store.loadBoardFromFile('/tmp/board6.board.xml');
+                store.invalidate();
+                releaseBoard();
+                out.staleBoardFailure = await staleBoardFailure;
+
+                store.board = null;
+                await store.importScenario({hv: {}, vm: []});
+                out.imported = Boolean(store.doc);
+
+                store.doc = {hv: {}, vm: [{name: 'P', '@id': 0, load_order: 'PRE_LAUNCHED_VM'}]};
+                store.board = {content: '<x/>', CAT_INFO: []};
+                store.schemas = {PreLaunchedVM: {BasicConfigType: {definitions: {
+                    PCIDevsConfiguration: {properties: {pci_dev: {items: {}}}},
+                }}}};
+                store.activeVmId = -1;
+                store.updateLoadSchema();
+                store.activeVmId = 0;
+                engine.deriveSchema = () => ['new-device'];
+                store.updateLoadSchema();
+                out.loadedPci = JSON.parse(JSON.stringify(store.schemas.PreLaunchedVM
+                    .BasicConfigType.definitions.PCIDevsConfiguration.properties.pci_dev.items.enum));
+                store.schemas = {};
+                store.updateLoadSchema();
+                out.schemasWithoutPreLaunched = JSON.parse(JSON.stringify(store.schemas));
+                store.schemas = {PreLaunchedVM: {}};
+                store.updateLoadSchema();
+                out.schemasWithoutPciItems = JSON.parse(JSON.stringify(store.schemas));
+                store.schemas = null;
+                store.updateActivePciSchema();
+                store.schemas = {PreLaunchedVM: {BasicConfigType: {definitions: {
+                    PCIDevsConfiguration: {properties: {pci_dev: {items: {enum: ['old-device']}}}},
+                }}}};
+                store.doc = {hv: {}, vm: [{
+                    name: 'P', '@id': 0, load_order: 'PRE_LAUNCHED_VM',
+                    pci_devs: {pci_dev: ['new-device']},
+                }]};
+                store.updateActivePciSchema();
+                out.activePci = store.schemas.PreLaunchedVM.BasicConfigType.definitions
+                    .PCIDevsConfiguration.properties.pci_dev.items.enum;
+                store.doc = {hv: {}, vm: [{
+                    name: 'S', '@id': 0, load_order: 'SERVICE_VM',
+                }]};
+                store.updateActivePciSchema();
+                store.schemas = {PreLaunchedVM: {}};
+                store.doc = {hv: {}, vm: [{
+                    name: 'P', '@id': 0, load_order: 'PRE_LAUNCHED_VM',
+                    pci_devs: {pci_dev: ['orphan']},
+                }]};
+                store.updateActivePciSchema();
+                out.activePciWithoutItems = JSON.parse(JSON.stringify(store.schemas));
+
+                store.doc = null;
+                store.updateActiveForm(0, {});
+                store.doc = {hv: {a: 1}};
+                const hvRevision = store.revision;
+                store.updateActiveForm(-1, {a: 1});
+                out.hvSame = store.revision === hvRevision;
+                store.updateActiveForm(-1, {a: 2});
+                out.hvChanged = store.doc.hv.a;
+                store.doc = {hv: {}, vm: [{'@id': 0}]};
+                store.updateActiveForm(9, {a: 1});
+                store.doc = {hv: {}, vm: [{'@id': 0, name: 'until-uid'}]};
+                store.updateActiveForm(0, {'@id': 0, name: 'with-uid'});
+                out.assignedUid = Number.isInteger(store.doc.vm[0].uid);
+                const sameRevision = store.revision;
+                store.updateActiveForm(0, {'@id': 0, name: 'with-uid'});
+                out.sameForm = store.revision === sameRevision;
+                store.doc = {
+                    hv: {},
+                    vm: [{
+                        '@id': 0, name: 'runtime', load_order: 'POST_STD_VM',
+                        vm_type: 'STD', cpu_affinity: {pcpu: [{pcpu_id: 1, real_time_vcpu: 'y'}]},
+                    }],
+                };
+                store.updateActiveForm(0, {
+                    '@id': 0, name: 'runtime2', load_order: 'POST_STD_VM',
+                    vm_type: 'STD', cpu_affinity: {pcpu: [{pcpu_id: 1, real_time_vcpu: 'y'}]},
+                });
+                out.standardAffinity = store.doc.vm[0].cpu_affinity.pcpu[0].real_time_vcpu;
+                store.doc = {
+                    hv: {},
+                    vm: [{
+                        '@id': 0, name: 'rt', load_order: 'POST_RT_VM',
+                        vm_type: 'RTVM', cpu_affinity: {pcpu: [{pcpu_id: 1, real_time_vcpu: 'y'}]},
+                    }],
+                };
+                store.updateActiveForm(0, {
+                    '@id': 0, name: 'rt2', load_order: 'POST_RT_VM',
+                    vm_type: 'RTVM', cpu_affinity: {pcpu: [{pcpu_id: 1, real_time_vcpu: 'y'}]},
+                });
+                out.rtAffinity = store.doc.vm[0].cpu_affinity.pcpu[0].real_time_vcpu;
+                store.saving = true;
+                const editsBeforeSave = store.userEditRevision;
+                store.updateActiveForm(0, {
+                    '@id': 0, name: 'rt3', load_order: 'POST_RT_VM', vm_type: 'RTVM',
+                });
+                out.savingEdits = store.userEditRevision === editsBeforeSave;
+                store.saving = false;
+
+                store.doc = null;
+                store.renameVm('a', 'b');
+                store.doc = {hv: {}, vm: [{name: 'target', uid: 1, '@id': 0}]};
+                store.renameVm('old', 'target');
+                out.byNewName = store.doc.vm[0].name;
+                store.doc = {hv: {}, vm: [{name: 'old', uid: 2, '@id': 0}]};
+                store.renameVm('old', 'renamed');
+                out.byOldName = store.doc.vm[0].name;
+                store.doc = {hv: {}, vm: [{name: 'third', uid: 3, '@id': 0}]};
+                store.activeVmId = 0;
+                store.renameVm('missing-old', 'missing-new');
+                out.byActiveVm = store.doc.vm[0].name;
+                store.activeVmId = -1;
+                store.doc = {hv: {}, vm: [{name: 'without-uid', '@id': 0}]};
+                store.renameVm('without-uid', 'with-uid');
+                out.renameAssignedUid = Number.isInteger(store.doc.vm[0].uid);
+                store.doc = {hv: {}};
+                const unchangedRevision = store.revision;
+                store.renameVm('', 'name');
+                store.renameVm('equal', 'equal');
+                out.renameUnchanged = store.revision === unchangedRevision;
+
+                store.doc = {
+                    hv: {
+                        FEATURES: {
+                            RDT: {RDT_ENABLED: 'n'},
+                            IVSHMEM: {IVSHMEM_REGION: [
+                                {IVSHMEM_VMS: {IVSHMEM_VM: [
+                                    null, {VM_NAME: 'old'}, {VM_NAME: 'keep'},
+                                ]}},
+                                {IVSHMEM_VMS: {IVSHMEM_VM: [{VM_NAME: 'old'}]}},
+                                {IVSHMEM_VMS: {IVSHMEM_VM: {VM_NAME: 'old'}}},
+                                {IVSHMEM_VMS: null},
+                                {IVSHMEM_VMS: {}},
+                                {},
+                            ]},
+                        },
+                        vuart_connections: {vuart_connection: [
+                            null,
+                            {endpoint: [{vm_name: 'old'}, {vm_name: 'other'}]},
+                            {endpoint: [{vm_name: 'old'}]},
+                            {endpoint: {vm_name: 'old'}},
+                            {endpoint: null},
+                            {},
+                        ]},
+                        CACHE_REGION: {CACHE_ALLOCATION: [
+                            null,
+                            {POLICY: [{VM: 'old'}, {VM: 'other'}]},
+                            {POLICY: [{VM: 'old'}]},
+                            {POLICY: null},
+                            {},
+                        ]},
+                    },
+                };
+                store.renameVm('old', 'renamed');
+                out.legacy = {
+                    ivshmem: JSON.stringify(store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION),
+                    vuart: JSON.stringify(store.doc.hv.vuart_connections.vuart_connection),
+                    cache: JSON.stringify(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION),
+                };
+
+                store.doc = null;
+                out.addWithoutDoc = store.addVm('PRE_LAUNCHED_VM');
+                store.doc = {hv: {}};
+                store.schemas = {PreLaunchedVM: {}, PostLaunchedVM: {}, ServiceVM: {}};
+                store.board = {content: '<x/>', CAT_INFO: []};
+                engine.deriveSchema = () => [];
+                out.addToMissingList = store.addVm('PRE_LAUNCHED_VM');
+                store.doc = {hv: {}, vm: [
+                    {name: 'VM5', '@id': 2, load_order: 'PRE_LAUNCHED_VM', uid: 1},
+                ]};
+                out.addedIds = store.addVm('POST_LAUNCHED_VM');
+                out.addedNames = store.doc.vm.map(vm => vm.name);
+                store.doc = {hv: {}, vm: [{name: 'SVC', '@id': 0, load_order: 'SERVICE_VM', uid: 1}]};
+                store.addVm('POST_LAUNCHED_VM');
+                out.serviceCount = store.doc.vm.filter(vm => vm.load_order === 'SERVICE_VM').length;
+
+                store.doc = null;
+                out.removeWithoutDoc = store.removeVm(0);
+                store.doc = {hv: {}, vm: [{name: 'PRE', '@id': 2, load_order: 'PRE_LAUNCHED_VM', uid: 3}]};
+                out.removeMissing = store.removeVm(9);
+                store.doc = {
+                    hv: {
+                        FEATURES: {IVSHMEM: {IVSHMEM_REGION: [
+                            {IVSHMEM_VMS: {IVSHMEM_VM: [
+                                {VM_NAME: 'SVC', VM_UID: 1},
+                                {VM_NAME: 'POST'},
+                                {VM_NAME: 'KEEP', VM_UID: 999},
+                                null,
+                            ]}},
+                            {IVSHMEM_VMS: null},
+                            {IVSHMEM_VMS: {IVSHMEM_VM: {VM_NAME: 'SVC'}}},
+                            {},
+                        ]}},
+                        vuart_connections: {vuart_connection: [
+                            {endpoint: [{vm_name: 'SVC'}, {vm_name: 'POST'}]},
+                        ]},
+                        CACHE_REGION: {CACHE_ALLOCATION: [
+                            {POLICY: [{VM: 'SVC', VM_UID: 1}, {VM: 'POST'}]},
+                        ]},
+                    },
+                    vm: [
+                        {name: 'SVC', '@id': 0, load_order: 'SERVICE_VM', uid: 1},
+                        {name: 'POST', '@id': 1, load_order: 'POST_LAUNCHED_VM', uid: 2},
+                        {name: 'PRE', '@id': 2, load_order: 'PRE_LAUNCHED_VM', uid: 3},
+                    ],
+                };
+                store.load(store.doc);
+                out.syncedInvalidUid = store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION[0]
+                    .IVSHMEM_VMS.IVSHMEM_VM[2].VM_UID;
+                out.removedService = store.removeVm(0);
+                out.remaining = store.doc.vm.map(vm => vm.name);
+                out.prunedRegions = store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION.length;
+                out.prunedConnections = store.doc.hv.vuart_connections.vuart_connection.length;
+                out.prunedPolicies = store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY.length;
+                store.doc = {hv: {}, vm: [{name: 'PRE', '@id': 2, load_order: 'PRE_LAUNCHED_VM', uid: 3}]};
+                store.activeVmId = 2;
+                out.removedDefault = store.removeVm();
+
+                store.doc = null;
+                store.board = null;
+                out.validateWithoutDoc = await store.validateCurrent();
+                store.doc = {hv: {}};
+                out.validateWithoutBoard = await store.validateCurrent();
+                store.board = {content: '<x/>', CAT_INFO: []};
+                engine.validate = async () => ({syntactic_errors: [], semantic_errors: []});
+                // A null leaf exercises the JSON-to-XML converter's skip path.
+                store.doc = {hv: {}, ignoredNullValue: null};
+                out.validated = await store.validateCurrent();
+
+                store.doc = null;
+                let saveError = '';
+                try {
+                    await store.save('/tmp');
+                } catch (error) {
+                    saveError = error.message;
+                }
+                out.saveGuard = saveError;
+
+                const client = engine.client;
+                const savedClient = {
+                    request: client.request,
+                    runtimeProvider: client.runtimeProvider,
+                };
+                try {
+                const protocolAttempt = (method, payload, runtimeError) => {
+                    client.runtimeProvider = () => {
+                        throw runtimeError;
+                    };
+                    try {
+                        method(payload);
+                        return 'resolved';
+                    } catch (error) {
+                        return {kind: error.kind, message: error.message};
+                    }
+                };
+                out.protocolIo = protocolAttempt(
+                    payload => client.request('loadBoard', payload),
+                    {board: 'x', path: 'p'},
+                    new Error('IOError: disk'));
+                out.protocolRuntime = protocolAttempt(
+                    payload => client.request('loadScenario', payload),
+                    {scenario: 'x'},
+                    new Error('plain failure'));
+                out.protocolString = protocolAttempt(
+                    payload => client.request('loadScenario', payload),
+                    {scenario: 'x'},
+                    'string failure');
+                out.protocolValidation = protocolAttempt(
+                    payload => client.request('validateScenario', payload),
+                    {boardXml: 'x', scenarioXml: 'y'},
+                    new Error('plain validation'));
+                out.protocolStructure = protocolAttempt(
+                    payload => client.request('validateBoardStructure', payload),
+                    {scenario: 'x'},
+                    new Error('plain structure'));
+                let engineError;
+                try {
+                    client.runtimeProvider = () => {
+                        throw new Error('IOError: first');
+                    };
+                    client.request('loadBoard', {board: 'x', path: 'p'});
+                } catch (error) {
+                    engineError = error;
+                }
+                client.runtimeProvider = () => {
+                    throw engineError;
+                };
+                try {
+                    client.request('loadBoard', {board: 'x', path: 'p'});
+                } catch (error) {
+                    out.protocolPassthrough = error === engineError;
+                }
+                client.request = () => ({});
+                out.loadScenarioUnwrapped = savedEngine.loadScenario.call(engine, {xml: 'x'});
+                } finally {
+                    client.request = savedClient.request;
+                    client.runtimeProvider = savedClient.runtimeProvider;
+                }
+
+                const emptyScenario = {
+                    hv: {FEATURES: {RDT: {RDT_ENABLED: 'n'}}},
+                    vm: [],
+                };
+                const resetSavePipeline = () => {
+                    engine.populateDefaults = async () => ({
+                        json: {'acrn-config': JSON.parse(JSON.stringify(emptyScenario))},
+                    });
+                    // The save pipeline consumes validation errors
+                    // synchronously, unlike the load/validate path.
+                    engine.validate = () => ({syntactic_errors: [], semantic_errors: []});
+                    engine.generateConfigSummary = () => 'summary';
+                    engine.generateLaunchScript = () => ({});
+                    platform.fs.writeTextAtomic = async () => {};
+                    platform.fs.list = async () => [];
+                    platform.fs.removeFile = async () => {};
+                    store.saving = false;
+                    store.userEditRevision = 0;
+                };
+                resetSavePipeline();
+                store.doc = {
+                    hv: {FEATURES: {RDT: {RDT_ENABLED: 'n'}}},
+                    vm: [],
+                };
+                store.board = {content: '<board/>', CAT_INFO: []};
+                store.activeVmId = -1;
+                out.saveWithoutVms = await store.save('/tmp/work');
+                out.saveWithoutVmsSteps = out.saveWithoutVms.steps
+                    .map(step => step.id + ':' + step.status);
+                out.saveWithoutVmsError = String(out.saveWithoutVms.error &&
+                    (out.saveWithoutVms.error.stack || out.saveWithoutVms.error));
+
+                resetSavePipeline();
+                let writes = 0;
+                platform.fs.writeTextAtomic = async () => {
+                    writes += 1;
+                    if (writes === 1) store.userEditRevision += 1;
+                };
+                out.saveStale = await store.save('/tmp/work');
+                out.saveStaleError = String(out.saveStale.error && out.saveStale.error.message);
+
+                resetSavePipeline();
+                engine.validate = () => ({
+                    syntactic_errors: [{message: 'bad field', paths: []}],
+                    semantic_errors: [],
+                });
+                out.saveValidationError = await store.save('/tmp/work');
+                out.saveValidationErrorDetail = {
+                    steps: out.saveValidationError.steps.map(step => step.id + ':' + step.status),
+                    error: String(out.saveValidationError.error &&
+                        (out.saveValidationError.error.stack || out.saveValidationError.error)),
+                    isError: out.saveValidationError.error instanceof Error,
+                    keys: out.saveValidationError.error
+                        ? Object.getOwnPropertyNames(out.saveValidationError.error) : null,
+                    message: String(out.saveValidationError.error &&
+                        out.saveValidationError.error.message),
+                };
+
+                resetSavePipeline();
+                out.saveVmNameError = await store.save(
+                    '/tmp/work', 'Every VM needs a non-empty name');
+                out.saveVmNameErrorDetail = String(out.saveVmNameError.error &&
+                    out.saveVmNameError.error.message);
+
+                resetSavePipeline();
+                const removedFiles = [];
+                platform.fs.list = async () => [
+                    {path: '/tmp/launch_old.sh'},
+                    {path: ''},
+                ];
+                platform.fs.removeFile = async filePath => {
+                    removedFiles.push(filePath);
+                };
+                out.saveWithPrune = await store.save('/tmp/work');
+                out.prunedFiles = removedFiles;
+
+                resetSavePipeline();
+                out.saveWindowsFolder = await store.save('C:\\\\work');
+
+                resetSavePipeline();
+                engine.populateDefaults = async () => {
+                    throw 'populate string failure';
+                };
+                out.saveStringError = await store.save('/tmp/work');
+                out.saveStringErrorDetail = String(out.saveStringError.error);
+                return out;
+            } finally {
+                store.board = saved.board;
+                store.schemas = saved.schemas;
+                store.doc = saved.doc;
+                store.activeVmId = saved.activeVmId;
+                store.dirty = saved.dirty;
+                store.saving = saved.saving;
+                store.userEditRevision = saved.userEditRevision;
+                store.nextVmUid = saved.nextVmUid;
+                for (const name of Object.keys(savedEngine)) {
+                    engine[name] = savedEngine[name];
+                }
+                platform.fs.readText = savedFs.readText;
+                platform.fs.writeTextAtomic = savedFs.writeTextAtomic;
+                platform.fs.list = savedFs.list;
+                platform.fs.removeFile = savedFs.removeFile;
+            }
+        `)
+
+        assert.deepEqual(outcome.empty.groups, {
+            PRE_LAUNCHED_VM: [], SERVICE_VM: [], POST_LAUNCHED_VM: [],
+        })
+        assert.equal(outcome.empty.activeSchema, null)
+        assert.deepEqual(outcome.empty.activeFormData, {})
+        assert.equal(outcome.unknownLoadOrder.PRE_LAUNCHED_VM.length, 0)
+        assert.deepEqual(outcome.namesWithoutVm, [])
+        assert.deepEqual(outcome.formWithoutVm, {})
+        assert.equal(outcome.foundForm, 'one')
+        assert.deepEqual(outcome.missingForm, {})
+        assert.deepEqual(outcome.hvForm, {})
+        assert.equal(outcome.activeSchemaUnknown, null)
+        assert.equal(outcome.activeSchemaMissing, null)
+        assert.ok(outcome.createdCat.RDT, 'correctCatSwitches must create the RDT node')
+        assert.equal(outcome.correctedCat.VCAT_ENABLED, 'n')
+        assert.equal(outcome.correctedCat.RDT_ENABLED, 'y')
+        assert.equal(outcome.catNoBoard, null)
+        assert.equal(outcome.catNoSchemas, null)
+        assert.ok(outcome.catUnsupported.errorMsg.includes("doesn't support CAT"))
+        assert.deepEqual(outcome.catDisabled.regions, [])
+        assert.equal(outcome.catEnabledWithoutVms.regions.length, 1)
+        assert.equal(outcome.catZeroWidthPolicy, '0x0')
+        assert.equal(outcome.catEnabledWithoutVmList.regions.length, 1)
+        assert.equal(outcome.closWithoutHv, true)
+        assert.equal(outcome.closSame, true)
+        assert.equal(outcome.closSaving.dirty, true)
+        assert.equal(outcome.closSaving.mask, '0x3')
+        assert.equal(outcome.cacheFromNull.CLOS_MASK, '0x1')
+        assert.equal(outcome.cacheFromMissingPolicy.CLOS_MASK, '0x2')
+        assert.equal(outcome.loadBoardActive, -1)
+        assert.equal(outcome.loadedWithoutVm, true)
+        assert.equal(outcome.loadedNull, null)
+        assert.equal(outcome.loadedFromFileName, 'Loaded')
+        assert.equal(outcome.notSelectedLoad, null)
+        assert.ok(outcome.structureError.includes('valid ACRN scenario XML'))
+        assert.equal(outcome.scenarioReadError, 'scenario read failed')
+        assert.equal(outcome.staleLoad, null)
+        assert.equal(outcome.staleLoadFailure, null)
+        assert.equal(outcome.structureStale, null)
+        assert.equal(outcome.loadScenarioStale, null)
+        assert.equal(outcome.defaultSelection, true)
+        assert.equal(outcome.boardLoaded.name, 'board.xml')
+        assert.equal(outcome.notSelectedBoard, null)
+        assert.equal(outcome.boardStructureError, 'The file has broken structure.')
+        assert.equal(outcome.boardReadError, 'board read failed')
+        assert.equal(outcome.staleBoard, null)
+        assert.equal(outcome.staleBoardFailure, null)
+        assert.equal(outcome.imported, true)
+        assert.deepEqual(outcome.loadedPci, ['new-device'])
+        assert.deepEqual(outcome.schemasWithoutPreLaunched, {})
+        assert.deepEqual(outcome.schemasWithoutPciItems, {PreLaunchedVM: {}})
+        assert.deepEqual(outcome.activePci, ['new-device', 'old-device'])
+        assert.deepEqual(outcome.activePciWithoutItems, {PreLaunchedVM: {}})
+        assert.equal(outcome.hvSame, true)
+        assert.equal(outcome.hvChanged, 2)
+        assert.equal(outcome.assignedUid, true)
+        assert.equal(outcome.sameForm, true)
+        assert.equal(outcome.standardAffinity, 'n')
+        assert.equal(outcome.rtAffinity, 'y')
+        assert.equal(outcome.savingEdits, true)
+        assert.equal(outcome.byNewName, 'target')
+        assert.equal(outcome.byOldName, 'renamed')
+        assert.equal(outcome.byActiveVm, 'missing-new')
+        assert.equal(outcome.renameAssignedUid, true)
+        assert.equal(outcome.renameUnchanged, true)
+        assert.ok(outcome.legacy.ivshmem.includes('"VM_NAME":"renamed"'), outcome.legacy.ivshmem)
+        assert.equal((outcome.legacy.ivshmem.match(/"old"/g) || []).length, 1,
+            'the non-array IVSHMEM entry must stay untouched')
+        assert.ok(outcome.legacy.vuart.includes('"vm_name":"renamed"'), outcome.legacy.vuart)
+        assert.equal((outcome.legacy.vuart.match(/"old"/g) || []).length, 1,
+            'the non-array vUART endpoint must stay untouched')
+        assert.equal((outcome.legacy.cache.match(/"old"/g) || []).length, 0,
+            outcome.legacy.cache)
+        assert.equal(outcome.addWithoutDoc, -1)
+        assert.equal(outcome.addToMissingList, 0)
+        assert.ok(outcome.addedNames.includes('VM6') && outcome.addedNames.includes('VM7'),
+            JSON.stringify(outcome.addedNames))
+        assert.equal(outcome.serviceCount, 1)
+        assert.deepEqual(outcome.removeWithoutDoc, [])
+        assert.deepEqual(outcome.removeMissing, [])
+        assert.equal(outcome.syncedInvalidUid ?? null, null,
+            'an invalid reference uid must be removed')
+        assert.deepEqual(outcome.removedService, ['SVC', 'POST'])
+        assert.deepEqual(outcome.remaining, ['PRE'])
+        assert.equal(outcome.prunedRegions, 1,
+            'the region with two remaining entries must survive pruning')
+        assert.equal(outcome.prunedConnections, 0)
+        assert.equal(outcome.prunedPolicies, 0)
+        assert.deepEqual(outcome.removedDefault, ['PRE'])
+        assert.equal(outcome.validateWithoutDoc, null)
+        assert.equal(outcome.validateWithoutBoard, null)
+        assert.deepEqual(outcome.validated, {})
+        assert.equal(outcome.saveGuard, 'No board or scenario has been loaded')
+        assert.equal(outcome.protocolIo.kind, 'io')
+        assert.equal(outcome.protocolRuntime.kind, 'runtime')
+        assert.equal(outcome.protocolString.kind, 'runtime')
+        assert.equal(outcome.protocolString.message, 'string failure')
+        assert.equal(outcome.protocolValidation.kind, 'validation')
+        assert.equal(outcome.protocolStructure.kind, 'structure')
+        assert.equal(outcome.protocolPassthrough, true)
+        assert.deepEqual(outcome.loadScenarioUnwrapped, {})
+        assert.equal(outcome.saveWithoutVms.success, true, JSON.stringify({
+            steps: outcome.saveWithoutVmsSteps,
+            error: outcome.saveWithoutVmsError,
+        }))
+        assert.deepEqual(outcome.saveWithoutVmsSteps, [
+            'assignVmIds:ok', 'populateDefaults:ok', 'writeScenario:ok',
+            'validate:ok', 'configSummary:ok', 'launchScripts:skipped',
+            'pruneStaleScripts:ok',
+        ])
+        assert.ok(outcome.saveStaleError.includes('changed while it was being saved'),
+            outcome.saveStaleError)
+        assert.equal(outcome.saveValidationError.success, false,
+            JSON.stringify(outcome.saveValidationErrorDetail))
+        assert.equal(outcome.saveValidationErrorDetail.message, 'validation failed',
+            JSON.stringify(outcome.saveValidationErrorDetail))
+        assert.equal(outcome.saveVmNameErrorDetail, 'Every VM needs a non-empty name')
+        assert.equal(outcome.saveWithPrune.success, true)
+        assert.deepEqual(outcome.prunedFiles, ['/tmp/launch_old.sh'])
+        assert.equal(outcome.saveWindowsFolder.success, true)
+        assert.equal(outcome.saveStringErrorDetail, 'populate string failure')
     })
 })

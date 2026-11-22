@@ -186,6 +186,15 @@ export class WebDriverClient {
         return response.value
     }
 
+    /**
+     * Run an asynchronous in-page script. The remote end appends a callback as
+     * the last argument; scripts call it with their result.
+     */
+    async executeAsyncScript(script, args = []) {
+        const response = await this.request('POST', '/execute/async', {script, args})
+        return response.value
+    }
+
     async screenshot(destination) {
         const {writeFile} = await import('node:fs/promises')
         const response = await this.request('GET', '/screenshot')
