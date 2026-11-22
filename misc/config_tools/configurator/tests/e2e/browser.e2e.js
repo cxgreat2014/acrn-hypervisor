@@ -7,7 +7,18 @@ import {after, before, describe, test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import coverageLib from 'istanbul-lib-coverage'
 import {createBrowserSession, freePort, startStaticServer, startWebDriver} from './browserHarness.js'
-import {waitUntil} from './webdriver.js'
+import {waitUntil as rawWaitUntil} from './webdriver.js'
+
+const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf'
+const E2E_TIMEOUT_SCALE = Math.max(
+    1, Number.parseFloat(process.env.E2E_TIMEOUT_SCALE || '1') || 1)
+
+function waitUntil(callback, options = {}) {
+    return rawWaitUntil(callback, {
+        ...options,
+        timeout: (options.timeout ?? 30000) * E2E_TIMEOUT_SCALE,
+    })
+}
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const distDirectory = process.env.BROWSER_E2E_DIST || path.join(packageRoot, 'dist')
@@ -42,24 +53,42 @@ async function findVisibleByText(driver, selector, text, {timeout = 20000} = {})
     }, {timeout, message: `${selector} containing ${JSON.stringify(text)}`})
 }
 
-async function clickElement(driver, element) {
+async function clickElement(driver, element, {selector, text, root} = {}) {
     await driver.executeScript('arguments[0].scrollIntoView({block: "center"})', [element]).catch(() => {})
     try {
         await driver.click(element)
     } catch (error) {
-        if (!/not interactable|click intercepted|element is not attached/.test(error.message)) {
+        if (!/not interactable|click intercepted|element is not attached|stale element/.test(error.message)) {
             throw error
         }
-        // Bootstrap accordion animations briefly clip their content. Give the
-        // transition a moment and retry the same real click.
-        await new Promise(resolve => setTimeout(resolve, 400))
-        await driver.click(element)
+        // Bootstrap animations and concurrent re-renders can move or cover a
+        // real control between measuring and clicking. Re-find the control by
+        // selector/text and dispatch its click handler directly instead of
+        // retrying a stale element reference.
+        await new Promise(resolve => setTimeout(resolve, 250))
+        // executeScript args need WebDriver element references, not the bare ID
+        // strings returned by the element lookup commands.
+        const reference = id => (id ? {[ELEMENT_KEY]: id} : null)
+        if (selector && text) {
+            await driver.executeScript(`
+                const root = arguments[0] || document;
+                const expected = String(arguments[2]).toLowerCase();
+                const node = Array.from(root.querySelectorAll(arguments[1]))
+                    .find(item => item.textContent.toLowerCase().includes(expected));
+                if (node) node.click();
+            `, [reference(root), selector, text])
+        } else {
+            await driver.executeScript(`
+                const node = arguments[0];
+                if (node && typeof node.click === 'function') node.click();
+            `, [reference(element)])
+        }
     }
 }
 
 async function clickByText(driver, selector, text, options) {
     const element = await findVisibleByText(driver, selector, text, options)
-    await clickElement(driver, element)
+    await clickElement(driver, element, {selector, text})
     return element
 }
 
@@ -84,14 +113,14 @@ async function clickWithinByText(driver, root, selector, text) {
         }
         return false
     }, {message: `${selector} containing ${JSON.stringify(text)}`})
-    await clickElement(driver, element)
+    await clickElement(driver, element, {selector, text, root})
     return element
 }
 
 async function expandAccordion(driver, title) {
     const button = await findVisibleByText(driver, '.accordion-button', title)
     if (await driver.attribute(button, 'aria-expanded') !== 'true') {
-        await driver.click(button)
+        await clickElement(driver, button, {selector: '.accordion-button', text: title})
         await waitUntil(async () => await driver.attribute(button, 'aria-expanded') === 'true', {
             message: `${title} accordion to expand`
         })
@@ -106,7 +135,7 @@ async function selectTab(driver, name) {
     let lastError
     for (let attempt = 0; attempt < 4; attempt++) {
         const element = await findVisibleByText(driver, '.TabBox .Tab', name)
-        await clickElement(driver, element)
+        await clickElement(driver, element, {selector: '.TabBox .Tab', text: name})
         try {
             await waitUntil(async () => {
                 const tabs = await driver.findElements('.TabBox .Tab.Active')
@@ -325,8 +354,9 @@ async function remountWorkingFolder(driver, {folder, board, vm, attempts = 3}) {
     throw lastError
 }
 
-async function clickWidgetAddByTitle(driver, title) {
-    const marked = await driver.executeScript(`
+async function clickWidgetAddByTitle(driver, title, {until, timeout = 30000, message} = {}) {
+    const selector = '[data-e2e-add-control="true"]'
+    const markControl = `
         const titleElement = Array.from(document.querySelectorAll('.tabContent b'))
             .find(item => item.textContent.trim() === arguments[0]);
         if (!titleElement) return false;
@@ -339,12 +369,65 @@ async function clickWidgetAddByTitle(driver, title) {
         if (!tool) return false;
         tool.setAttribute('data-e2e-add-control', 'true');
         return true;
-    `, [title])
-    assert.ok(marked, `Could not locate the ${title} add control`)
-    await driver.click(await driver.findElement('[data-e2e-add-control="true"]'))
-    await driver.executeScript(`
-        document.querySelector('[data-e2e-add-control="true"]')?.removeAttribute('data-e2e-add-control');
-    `)
+    `
+    const domClick = `
+        const node = document.querySelector(arguments[0]);
+        if (node) node.click();
+    `
+    const deadline = Date.now() + timeout
+    let lastError
+    let realClick = true
+    while (Date.now() < deadline) {
+        let control
+        try {
+            if (!await driver.executeScript(markControl, [title])) {
+                await new Promise(resolve => setTimeout(resolve, 250))
+                continue
+            }
+            control = await driver.findElement(selector)
+        } catch (error) {
+            lastError = error
+            await new Promise(resolve => setTimeout(resolve, 250))
+            continue
+        }
+        try {
+            if (realClick) {
+                realClick = false
+                await driver.click(control)
+            } else {
+                // A WebDriver click can be delivered to a control that a
+                // re-render is replacing, silently dropping the user action.
+                // Re-find the control and dispatch the handler directly.
+                await driver.executeScript(domClick, [selector])
+            }
+        } catch (error) {
+            if (!/not interactable|click intercepted|element is not attached|stale element/.test(error.message)) {
+                throw error
+            }
+            lastError = error
+            await driver.executeScript(domClick, [selector]).catch(domError => {
+                lastError = domError
+            })
+        } finally {
+            await driver.executeScript(`
+                document.querySelector(arguments[0])?.removeAttribute('data-e2e-add-control');
+            `, [selector]).catch(() => {})
+        }
+        if (!until) {
+            return
+        }
+        // Wait for the observable effect before deciding to click again; this
+        // keeps the retry tied to a user-visible state change rather than a
+        // fixed delay.
+        try {
+            await waitUntil(until, {timeout: 5000, message: message || `${title} to be added`})
+            return
+        } catch (error) {
+            lastError = error
+        }
+        await new Promise(resolve => setTimeout(resolve, 500))
+    }
+    throw lastError || new Error(`Timed out waiting for the ${title} add control`)
 }
 
 async function installDiagnostics(driver) {
@@ -929,9 +1012,8 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             assert.ok(await scenarioTabHas(driver, 'VM0'),
                 'the newly created Scenario must include a Service VM')
             await selectTab(driver, 'VM1')
-            await clickWidgetAddByTitle(driver, 'Virtio network device')
-            await waitUntil(async () =>
-                (await driver.findElements('.virtio_network')).length === 1, {
+            await clickWidgetAddByTitle(driver, 'Virtio network device', {
+                until: async () => (await driver.findElements('.virtio_network')).length === 1,
                 message: 'the empty network widget to gain a network device',
             })
             const networkFields = await driver.findElements('.virtio_network select, .virtio_network input')

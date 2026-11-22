@@ -19,9 +19,13 @@ const resultsDir = path.join(packageRoot, 'test-results', 'e2e', 'parallel')
 const coverage = process.env.E2E_COVERAGE === 'true'
 const platformWindows = process.platform === 'win32'
 const requestedShards = Number.parseInt(process.env.E2E_SHARDS || '', 10)
-// Two Tauri+Pyodide workers plus the browser are the stable default in this
-// environment. More shards saturate the WebView/CPU and make WebDriver clicks
-// flaky; set E2E_SHARDS explicitly on a machine with more headroom.
+// Two Tauri+Pyodide workers are the measured stable default: the WSLg N=2
+// baseline passed 90/90, while every Xvfb N=2..5 repeat failed at least one
+// test and reruns with E2E_TIMEOUT_SCALE=2 cleared nothing. Wall time drops
+// from ~333 s at N=2 to ~180 s at N=5, but only N=2 had a clean repeat, so
+// keep 2 and let E2E_SHARDS raise it on a machine with more headroom. The
+// browser suite runs after the native workers below to avoid three concurrent
+// WebKit processes.
 const shardCount = platformWindows
     ? 1
     : Math.max(1, Math.min(8, Number.isFinite(requestedShards)

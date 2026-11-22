@@ -175,10 +175,15 @@ async function setFormControlValue(driver, selector, value, occurrence = -1) {
         return control.value;
     `, [selector, value, occurrence])
     assert.equal(updated, String(value), `Could not update ${selector}`)
-    await waitUntil(async () => {
-        const data = await currentScenarioData(driver)
-        return data !== null
-    }, {message: 'scenario state after form input'})
+    // Welcome-page controls (the home-relative folder input) have no Scenario
+    // document. Only Config inputs can wait for scenario state, otherwise the
+    // wait depends on whatever the previous test left in the shared store.
+    if (!(await driver.bodyText()).includes('Open Folder')) {
+        await waitUntil(async () => {
+            const data = await currentScenarioData(driver)
+            return data !== null
+        }, {message: 'scenario state after form input'})
+    }
 }
 
 async function setNamedFormValue(driver, label, value) {
@@ -410,6 +415,11 @@ async function stageFixture(temporaryRoot, historyDirectory, fixture, transformS
     const workingFolder = path.join(temporaryRoot, 'cases', caseName) + path.sep
     const boardPath = path.join(workingFolder, `${fixture.board}.board.xml`)
     const scenarioPath = path.join(workingFolder, 'scenario.xml')
+    // Tests share this deterministic case directory. Start from a clean copy so
+    // a Board replaced or a file written by an earlier test cannot leak into the
+    // next one (for example, a "no Board" folder that still holds a stale
+    // replacement Board XML).
+    await fs.rm(workingFolder, {recursive: true, force: true})
     await fs.mkdir(workingFolder, {recursive: true})
     await fs.writeFile(boardPath, await readBundledXML(fixture.boardPath))
     const scenarioXML = transformScenario(await readBundledXML(fixture.scenarioPath))
@@ -783,6 +793,12 @@ async function mockNativeDialogs(driver, {open = null, confirm = true} = {}) {
         if (!window.__e2eOriginalFetch) {
             window.__e2eOriginalFetch = window.fetch;
         }
+        // Delegate to the transport that is installed right now. A test may
+        // wrap window.fetch (for example to delay history reads) before the
+        // dialog mock is installed; capturing it in a closure keeps that
+        // wrapper in the path even when the mock is installed again.
+        const transport = window.fetch;
+        window.__e2eDialogTransport = transport;
         window.__e2eDialogResponses = responses;
         window.__e2eAlerts = [];
         window.__e2eConfirmMessages = [];
@@ -803,7 +819,7 @@ async function mockNativeDialogs(driver, {open = null, confirm = true} = {}) {
         window.fetch = (input, init) => {
             const url = typeof input === 'string' ? input : input.url;
             if (!url.startsWith('ipc://localhost/')) {
-                return window.__e2eOriginalFetch(input, init);
+                return transport(input, init);
             }
             const command = decodeURIComponent(url.slice('ipc://localhost/'.length));
             const current = window.__e2eDialogResponses;
@@ -815,7 +831,7 @@ async function mockNativeDialogs(driver, {open = null, confirm = true} = {}) {
                 window.__e2eConfirmMessages.push(String(args?.message || ''));
                 result = current.confirm ? 'Ok' : 'Cancel';
             } else {
-                return window.__e2eOriginalFetch(input, init);
+                return transport(input, init);
             }
             return Promise.resolve(new Response(JSON.stringify(result), {
                 status: 200,
@@ -833,7 +849,8 @@ async function mockNativeDialogs(driver, {open = null, confirm = true} = {}) {
         });
     `, [{open, confirm}])
     const dialogMock = await driver.executeScript(`
-        return window.fetch.toString().includes('__e2eOriginalFetch');
+        return typeof window.__e2eDialogTransport === 'function' &&
+            typeof window.fetch === 'function';
     `)
     assert.ok(dialogMock, 'Native dialog transport mock was not installed')
 }
@@ -1291,11 +1308,23 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             assert.equal(await currentScenarioData(driver), null)
 
             await setDialogResponses(driver, {open: source.boardPath, confirm: true})
-            await clickByText(driver, 'a', 'Browse for file')
-            await waitUntil(async () => await driver.executeScript(`
+            const browsedBoardSelected = async () => driver.executeScript(`
                 return Array.from(document.querySelectorAll('select.form-select'))
                     .some(select => select.value === arguments[0]);
-            `, [source.boardPath]), {message: 'the browsed Board to be selected'})
+            `, [source.boardPath])
+            // A WebDriver click can be lost while the Config view is still
+            // settling after the folder was created. Re-find and re-issue the
+            // same user action while the observable selection has not changed.
+            await waitUntil(async () => {
+                if (await browsedBoardSelected()) {
+                    return true
+                }
+                await clickByText(driver, 'a', 'Browse for file')
+                return waitUntil(browsedBoardSelected, {
+                    timeout: 5000,
+                    message: 'the browsed Board to be selected'
+                }).then(() => true).catch(() => false)
+            }, {timeout: 30000, message: 'the browsed Board to be selected'})
             await clickByText(driver, 'button', 'Import Board File')
             await waitUntil(async () =>
                 (await driver.bodyText()).includes(`Current Board: ${newFolder}${path.sep}nuc11tnbi5.board.xml`), {
@@ -1527,9 +1556,12 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 message: 'the browsed existing folder to be added to history'
             })
             await clickByTextWithin(driver, form, 'button', 'Open Folder')
-            await waitUntil(async () => await currentScenarioData(driver) !== null, {
+            // The previous test can leave a Scenario document in the store, so
+            // a non-null document is not proof that this folder finished
+            // loading. Wait for the rendered VM tab of the browsed fixture.
+            await waitUntil(async () => /POST_STD_VM2/.test(await driver.bodyText()), {
                 timeout: 60000,
-                message: 'the browsed existing Scenario to load'
+                message: 'the browsed existing Scenario tabs to render'
             })
             assert.match(await driver.bodyText(), /POST_STD_VM2/)
             const history = JSON.parse(await fs.readFile(path.join(historyDirectory, 'config.json'), 'utf8'))
@@ -3133,11 +3165,21 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 message: 'the delayed malformed board read to start'
             })
             await expandAccordion(driver, '2. Create new or import an existing scenario')
-            await clickByText(driver, 'button', 'Import Scenario')
-            await waitUntil(async () =>
-                (await driver.findElements('#my-modal.show')).length === 1, {
-                message: 'the Scenario overwrite dialog'
-            })
+            const overwriteDialogVisible = async () =>
+                (await driver.findElements('#my-modal.show')).length === 1
+            // A WebDriver click can be lost while the Board import is being
+            // torn down. Re-issue the same user action until the overwrite
+            // dialog, which is the deterministic outcome of this state, opens.
+            await waitUntil(async () => {
+                if (await overwriteDialogVisible()) {
+                    return true
+                }
+                await clickByText(driver, 'button', 'Import Scenario')
+                return waitUntil(overwriteDialogVisible, {
+                    timeout: 5000,
+                    message: 'the Scenario overwrite dialog'
+                }).then(() => true).catch(() => false)
+            }, {message: 'the Scenario overwrite dialog'})
             await closeVisibleModal(driver)
             await waitUntil(async () => await driver.executeScript(`
                 return (window.__e2eAlerts || [])
