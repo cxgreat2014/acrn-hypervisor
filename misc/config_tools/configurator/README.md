@@ -309,33 +309,96 @@ yarn build:e2e
 The Windows suite does not call those hooks; CI runs it against the normal
 release binary produced by `yarn build`.
 
-Then run the suites sequentially from `misc/config_tools/configurator`:
+Then run the suites from `misc/config_tools/configurator`:
 
 ```bash
 yarn test:e2e
 ```
 
-The command executes `tests/e2e/configurator.e2e.js`,
-`tests/e2e/browser.e2e.js`, and `tests/e2e/windows.e2e.js` one file at a time.
-The Windows file skips itself on non-Windows hosts.
+On Linux the command runs `tests/e2e/configurator.e2e.js` in isolated parallel
+shards and then runs `tests/e2e/browser.e2e.js`; see
+[Parallelism and timeouts](#parallelism-and-timeouts). On Windows it runs only
+`tests/e2e/windows.e2e.js`, which skips itself on other hosts.
 
 ### Prerequisites
 
-- Linux with a graphical session, such as a desktop, WSLg, or an X virtual
-  framebuffer, or Windows 10/11 with the WebView2 runtime;
-- a current non-instrumented release binary built with `yarn build:e2e`
-  (Linux native suite) or `yarn build` (Windows suite);
-- a current browser build in `dist/` (`yarn build:web`);
-- `tauri-driver` installed with Cargo;
-- WebKitWebDriver, provided on Debian/Ubuntu by `webkit2gtk-driver`, or
-  msedgedriver matching the installed WebView2 runtime on Windows.
+- Linux: a graphical session (a desktop, WSLg, or Xvfb), the native binary
+  from `yarn build:e2e`, the web build in `dist/` (`yarn build:web`),
+  `tauri-driver`, and `WebKitWebDriver` from `webkit2gtk-driver`;
+- Windows 10/11 x64: the WebView2 Evergreen Runtime, the normal release
+  binary from `yarn build` (the Windows suite does not use the test-only IPC
+  hooks), the web build in `dist/`, `tauri-driver`, and an
+  `msedgedriver.exe` whose version matches the installed WebView2 runtime;
+- `tauri-driver` installed with Cargo on both platforms.
 
-Install the drivers with:
+Install the Linux drivers with:
 
 ```bash
 sudo apt install -y webkit2gtk-driver
 cargo install tauri-driver --locked
 ```
+
+On Windows, install the WebView2 Evergreen Runtime and the Edge WebDriver
+build matching it, then set `MSEDGEDRIVER` to the absolute path of
+`msedgedriver.exe`. `tauri-driver` treats an explicit `--native-driver` value
+as a path relative to its working directory instead of searching `PATH`, so
+the Windows suite passes `MSEDGEDRIVER` through only when it is set. The local
+Windows 11 smoke run of the suite passed 5/5 tests (about 6 seconds) against
+the normal release binary.
+
+### Display environment
+
+The browser suite and the Linux native suite need a real, non-headless display;
+a virtual framebuffer is sufficient. WSLg works with its normal environment
+(`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`).
+
+A bare Xvfb server has no window manager, so the Tauri toplevel can be
+reported as an unmapped `InputOnly` 10x10 window. In that state direct
+WebDriver clicks fail with `element not interactable` and screenshot requests
+can time out after 30 seconds. None of the WebKit rendering variables changes
+the window mapping: all four measured combinations still failed before the
+click fixes, so the variables alone are not a fix. The suites now re-find the
+element and dispatch a DOM click when WebDriver reports it as
+non-interactable, which is why full runs pass. Do not rely on failure
+screenshots while using a bare Xvfb display.
+
+The measured Xvfb setup is:
+
+```bash
+Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
+export DISPLAY=:99
+unset WAYLAND_DISPLAY
+export GDK_BACKEND=x11
+export WEBKIT_DISABLE_COMPOSITING_MODE=1
+export LIBGL_ALWAYS_SOFTWARE=1
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+```
+
+`LIBGL_ALWAYS_SOFTWARE=1` removes the libEGL DRI3 warnings when no GPU is
+available. With the click and dialog fixes in place, this setup passed 90/90
+tests at `E2E_SHARDS=2` (287 s), `E2E_SHARDS=3` (twice, 215-225 s) and
+`E2E_SHARDS=4` (176 s).
+
+### Parallelism and timeouts
+
+`yarn test:e2e` runs `scripts/e2e-parallel.cjs`. On Linux it starts
+`E2E_SHARDS` native workers with isolated `HOME` and `XDG_*` directories,
+ports, and artifact files, then runs the browser suite after the native
+workers finish so three WebKit processes do not compete for the display. On
+Windows the single WebView2 suite runs as one job.
+
+- `E2E_SHARDS` overrides the native shard count (1-8). The measured default is
+  **2** on Linux and 1 on Windows. Wall time drops with more shards (about
+  333 s at 2, 262 s at 3, 196 s at 4, and 180 s at 5 in the measured matrix),
+  at the cost of more flake risk on a smaller host.
+- `E2E_TIMEOUT_SCALE` multiplies the `waitUntil` timeouts in both the native
+  and browser suites (default 1). A scale of 2 did not clear the measured
+  UI-race failures, so raise it only for a known slow host.
+
+The matrix that established the default was taken before the click and dialog
+fixes; after those fixes Xvfb passed 90/90 at 2, 3, and 4 shards. The default
+stays at 2 to keep headroom on a typical host, and `E2E_SHARDS` can raise it.
+The full shard matrix is in [`scripts/README.md`](scripts/README.md).
 
 The native suite uses temporary working directories. The Linux suite also
 isolates the home and configuration directories through `XDG_CONFIG_HOME`. On
@@ -354,10 +417,12 @@ Screenshots, driver logs, and failure diagnostics are written to
 `test-results/e2e/` (the Windows suite writes under
 `test-results/e2e/windows/`).
 
-The following environment variables override executable discovery:
+The following environment variables override defaults:
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
+| `E2E_SHARDS` | Native shard count (1-8) | 2 on Linux, fixed at 1 on Windows |
+| `E2E_TIMEOUT_SCALE` | Multiplier for E2E `waitUntil` timeouts | 1 |
 | `TAURI_E2E_BINARY` | Configurator application under test | `src-tauri/target/release/acrn-configurator[.exe]` |
 | `TAURI_DRIVER` | Tauri WebDriver adapter | `tauri-driver` |
 | `WEBKIT_WEBDRIVER` | Linux native WebKit driver | `WebKitWebDriver` |

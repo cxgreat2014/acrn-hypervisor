@@ -23,6 +23,7 @@ machine-specific path is required:
 ```bash
 Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
 export DISPLAY=:99
+unset WAYLAND_DISPLAY
 export GDK_BACKEND=x11
 export WEBKIT_DISABLE_COMPOSITING_MODE=1
 export LIBGL_ALWAYS_SOFTWARE=1
@@ -32,6 +33,13 @@ export WEBKIT_DISABLE_DMABUF_RENDERER=1
 The software-rendering variables keep WebKitGTK stable when no GPU is
 available. Under Xvfb, unset `WAYLAND_DISPLAY` so clients do not try the
 Wayland path.
+
+A bare Xvfb has no window manager, so the Tauri window can be reported as an
+unmapped `InputOnly` 10x10 toplevel. Direct WebDriver clicks then fail with
+`element not interactable`, and screenshot requests can time out after 30
+seconds. None of the rendering variables changes that mapping; the suites
+re-find the element and fall back to a DOM click, so full runs pass, but
+failure screenshots under bare Xvfb are not reliable.
 
 Build the binaries first:
 
@@ -49,7 +57,7 @@ processes do not compete for the display.
 
 `E2E_SHARDS` overrides the shard count (1–8). The default is 2 on Linux and 1
 on Windows. The default was measured on 2026-11-22 with the non-coverage
-`yarn build:e2e` binary:
+`yarn build:e2e` binary, before the click and dialog fixes:
 
 | Display | Shards | Repeats (pass/fail) | Wall time |
 | --- | --- | --- | --- |
@@ -59,11 +67,12 @@ on Windows. The default was measured on 2026-11-22 with the non-coverage
 | Xvfb | 4 | 89/1, 88/2 | ~196 s |
 | Xvfb | 5 | 89/1, 89/1 | ~180 s |
 
-Only the WSLg N=2 baseline repeated cleanly; no Xvfb N had a zero-failure
-repeat. `E2E_TIMEOUT_SCALE=2` reruns of the failing shard counts produced
-89/1, 87/3, 87/3, and 87/3, so a larger timeout does not clear the remaining
-failures. Keep the default at 2 and raise `E2E_SHARDS` explicitly on a host
-with spare headroom.
+Only the WSLg N=2 baseline repeated cleanly in that matrix; no Xvfb N had a
+zero-failure repeat. `E2E_TIMEOUT_SCALE=2` reruns of the failing shard counts
+produced 89/1, 87/3, 87/3, and 87/3, so a larger timeout does not clear the
+remaining failures. After the fixes, Xvfb passed 90/90 at N=2 (287 s), N=3
+(twice, 215–225 s), and N=4 (176 s). Keep the default at 2 for headroom and
+raise `E2E_SHARDS` explicitly on a host that can take the extra flake risk.
 
 `E2E_TIMEOUT_SCALE` multiplies the `waitUntil` timeouts in both native and
 browser suites.
