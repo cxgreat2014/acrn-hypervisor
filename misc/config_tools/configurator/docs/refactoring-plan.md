@@ -7,9 +7,10 @@
 - Status (2026-11-23): P0–P6 and the single-application modularization are
   implemented, including structured Rust command errors (P4) and the P5 engine
   Web Worker with a busy overlay. P5 UI-library consolidation and undo/redo
-  are deliberately not done. Every local gate passes on `cf0ad32e4`
-  (section 8). The branch has not been pushed, so CI has not run it, and
-  Windows has not been verified on a Windows host since the worker change
+  are deliberately not done. Every local gate passes on `afb2edbd4`, and a
+  fresh checkout of that commit builds all Linux packages (section 8). The
+  branch has not been pushed, so CI has not run it, and Windows has not been
+  verified on a Windows host since the worker change
 
 This document records the design, completed implementation phases, and remaining
 work. Current development instructions live in [architecture.md](./architecture.md),
@@ -109,8 +110,8 @@ src/
 `packages/configurator/` application, `src/lib/acrn.ts`, `src/pyodide.js`, and
 legacy `build/assets/scenario.json` input are not current architecture.
 `main.js` imports the generated file directly; a fresh-checkout build that
-follows the README succeeded on 2026-11-23, but only after reruns caused by
-network downloads (section 8).
+follows the README succeeded on 2026-11-23, but only on the third
+`make configurator` run because two AppImage downloads timed out (section 8).
 
 **Hard dependency rule**: `domain` must not import higher-level modules
 (`features` / `components` / `stores` / `engine` / `platform`), Vue, Tauri APIs,
@@ -391,11 +392,12 @@ delivery” records the resulting state; it does not revive superseded APIs.
 
 ### Remaining Work
 
-Completed since the 2026-11-21 status: a fresh-checkout build, byte-level
-goldens for every bundled sample plus the native save-path check, structured
-command errors, TypeScript `strict`, the engine Web Worker with a busy overlay,
-private E2E displays, and a full regression with both coverage gates on
-`cf0ad32e4` (section 8). What remains:
+Completed since the 2026-11-21 status: byte-level goldens for every bundled
+sample plus the native save-path check, structured command errors, TypeScript
+`strict`, the engine Web Worker with a busy overlay, private E2E displays, a
+full regression with both coverage gates and a clean package build on
+`afb2edbd4`, and a fresh-checkout build of the same commit (section 8). What
+remains:
 
 1. **Push the branch and run CI.** `refine_configurator` has never been
    pushed, so `.github/workflows/configurator.yml` has never run on it. The
@@ -411,23 +413,38 @@ private E2E displays, and a full regression with both coverage gates on
    clean Windows machine or VM, then confirm that the worker loads Pyodide
    under `http://tauri.localhost`, that a Board imports, and that a Scenario
    saves.
-3. **Remove old local packages.** `build/` in the main tree still holds seven
-   `-dirty` packages of about 159 MB each and the older clean
-   `-68-g3e7debb95` package. Only
-   `acrn-configurator-3.4-unstable-acrn-2024w42.4-180000p-101-gcf0ad32e4.deb`
-   matches the verified tree. Rebuild from the final HEAD before release so
-   that the package name matches it, then delete the old files.
-4. **Make network-dependent builds more robust (optional).** The fresh-checkout
-   build needed five `make configurator` runs (section 8). The causes were a
-   `cdn.jsdelivr.net` timeout in `scripts/third_party_manager.py` (3 attempts
-   with a 30 s connect timeout; one failed file discards the whole Pyodide
-   download) and an intermittent `failed to run linuxdeploy` while bundling the
-   AppImage, which downloads its runtime from GitHub on every build and stops
-   `make` before the `.deb` is copied to `build/` (`tauri.conf.json` uses
-   `"targets": "all"`). The root cause of the linuxdeploy failure is not
-   confirmed. `misc/packaging/gen_acrn_deb.py` also runs plain `yarn` instead
-   of `yarn install --frozen-lockfile`, and its comment pointing to
-   `README.md#L55` is stale. The README documents the workaround (rerun).
+3. **Remove old local packages.** `build/` in the main tree holds ten `.deb`
+   files: seven `-dirty` packages of about 159 MB each (about 1.1 GB) from
+   before the bundle-size work, and the clean `-68-g3e7debb95`,
+   `-101-gcf0ad32e4` and `-102-gafb2edbd4` packages. Only
+   `acrn-configurator-3.4-unstable-acrn-2024w42.4-180000p-102-gafb2edbd4.deb`
+   (13,826,088 bytes) was built from the verified tree. Later documentation
+   commits change the `git describe` name, so rebuild from the final HEAD
+   before release, then delete the old files. They were kept on purpose until
+   the maintainer confirms.
+4. **Make network-dependent builds more robust (optional).** The
+   fresh-checkout build of `afb2edbd4` needed three `make configurator` runs
+   (section 8). Runs 1 and 2 failed with
+   `` failed to bundle project: `timeout: global` `` while the Tauri AppImage
+   bundler downloaded `AppRun-x86_64` from GitHub; run 3 then spent most of
+   its 1052 s
+   downloading `linuxdeploy` and its AppImage plugin. An earlier fresh build
+   failed the same step with `failed to run linuxdeploy`, whose root cause was
+   not confirmed. The AppImage step runs after the `.deb` and `.rpm` are
+   bundled, but its failure stops `make` before the `.deb` is copied to
+   `build/` (`tauri.conf.json` uses `"targets": "all"`). The tools are cached
+   under `$XDG_CACHE_HOME/tauri` once downloaded (a cached AppImage rebundle
+   took 72.9 s with no download). `scripts/third_party_manager.py` tries each
+   Pyodide asset 3 times with a 30 s connect timeout and discards the whole
+   Pyodide download when one file still fails; in the latest fresh build two
+   assets needed a second attempt and then succeeded.
+   `misc/packaging/gen_acrn_deb.py` also runs plain `yarn` instead of
+   `yarn install --frozen-lockfile`, and its comment pointing to
+   `README.md#L55` is stale. The README documents the failures and the
+   workaround (rerun). Options, all needing maintainer agreement because they
+   change build behavior: keep downloaded assets after a failure, copy the
+   `.deb` even when the AppImage fails, or drop the AppImage from the default
+   targets.
 5. **Open engineering follow-ups (not blocking).**
    - `checkJs` remains `false`; enabling it needs JSDoc annotations or a
      TypeScript rewrite of the JavaScript files and components (about 345
@@ -437,11 +454,21 @@ private E2E displays, and a full regression with both coverage gates on
      counted in the runner summary but not fixed.
    - The E2E source-map remap drops `src/App.vue` from the E2E map
      (`coverage/e2e/dropped.json`); Vitest covers it in the combined gate.
-   - The E2E shard default stays at 2. Three and four shards passed once each
-     on an idle host (section 8); change the default only after repeated clean
-     runs.
+   - The E2E shard default stays at 2. Three and four shards have passed
+     twice each on an idle host, in two benchmark sets (section 8); change the
+     default only after repeated clean runs on more than one host.
    - The `whl-ipc-i5/shared_launch_1user_vm_vxworks.xml` launch-generator
      `AttributeError` is an upstream defect recorded as `launch.error`.
+   - With the Sphinx 8.2.3 that `requirements.txt` installs, schema generation
+     prints `'MockConfig' object has no attribute 'intersphinx_cache_limit'`
+     and `Download inv data failed, document link will link to search page.`
+     (`scenario_config/jsonschema/document.py`). Documentation links in the
+     generated schema then fall back to the search page. The output is
+     identical to the main tree's, so this is older behavior, not a regression
+     of this branch.
+   - `make configurator` needs the Python virtual environment active; the
+     system `python3` lacks `lxml`, and `schema_slicer.py` fails at once
+     without it. The README already says to activate the environment.
 6. **Out of scope for this branch.** UI-library consolidation and undo/redo
    (P5) need a separate project; request-level engine cancellation and result
    caching were not needed once the engine left the page thread.
@@ -632,37 +659,50 @@ No file was excluded, no ignore comment added, and no threshold changed. The
 source-map remap still drops `src/App.vue` from the E2E map (recorded in
 `coverage/e2e/dropped.json` and covered by Vitest in the combined gate).
 
+The same run was repeated on `afb2edbd4` (only Markdown changed after
+`cf0ad32e4`): `yarn test:coverage` exited 0 in 274 s with Vitest 325/325 in
+40 files and E2E 95/95 (native shards of 40 and 43 tests, browser 12) without
+retries. The standalone gate reported 1932/1981 statements (97.52%), 886/920
+branches (96.30%), 615/627 functions (98.08%) and 1886/1933 lines (97.56%);
+the combined gate again reported 99.44 / 97.37 / 99.20 / 99.43. Native-only
+coverage, reported for information and not gated, was 88.20 / 79.89 / 90.95 /
+88.20.
+
 The idle-host E2E benchmark with non-instrumented builds is recorded in
-[`scripts/README.md`](../scripts/README.md#idle-host-benchmark): two default
-runs took 226.0 s and 223.2 s, three shards 157.5 s, and four shards 125.9 s,
-all 95/95.
+[`scripts/README.md`](../scripts/README.md#idle-host-benchmark). On
+`afb2edbd4` two default runs took 226.1 s and 224.8 s, three shards 157.4 s,
+and four shards 127.3 s, all 95/95 without retries; the first set on
+`cf0ad32e4` (226.0 s, 223.2 s, 157.5 s, 125.9 s) reproduced within 1.6%.
 
 ### Verification Record (2026-11-23)
 
 All commands ran in WSL Ubuntu 24.04 (20 logical CPUs, 15 GiB) from
 `misc/config_tools/configurator` unless noted. The final regression ran on
-`cf0ad32e4` with a clean working tree (`git describe --dirty`:
-`acrn-2024w42.4-180000p-101-gcf0ad32e4`, 22 commits after `42a215d0a`) and
-with `VITE_COVERAGE` and `E2E_COVERAGE` unset. Rows marked with an earlier
-commit ran there; the code they exercise did not change afterwards unless
-noted. Commits after `cf0ad32e4` change documentation only.
+`afb2edbd4` with a clean working tree before and after every step
+(`git describe --dirty`: `acrn-2024w42.4-180000p-102-gafb2edbd4`, 23 commits
+after `42a215d0a`), with the project virtual environment active and with
+`VITE_COVERAGE` and `E2E_COVERAGE` unset. Rows marked with an earlier commit
+ran there; the code they exercise did not change afterwards unless noted.
+Only Markdown changed after `cf0ad32e4`, and commits after `afb2edbd4` change
+documentation only. No E2E suite used the WSLg desktop after `33995de55`.
 
 | Check | Command | Tree | Result |
 | --- | --- | --- | --- |
-| Static checks | `yarn lint`; `yarn typecheck`; `yarn format:check` | `cf0ad32e4` | All exit 0; `typecheck` runs with `strict: true` |
-| Unit and component tests | `yarn test` | `cf0ad32e4` | 40 files, 325/325 passed |
-| Rust tests and format | `cargo test --manifest-path src-tauri/Cargo.toml`; `cargo fmt --check` | `cf0ad32e4` | 15 passed; format clean |
-| Rust with the E2E feature and clippy | `cargo test --features e2e`; `cargo clippy --all-targets -- -D warnings` with and without `--features e2e` | `19ed993b4` (no Rust change since) | 15 passed; clippy clean in both configurations |
-| Engine Python suite | `python -m unittest discover -s engine/python/tests -p "test_*.py"` (venv; `PYTHONPATH=engine/python/src:misc/config_tools` because the venv's non-editable `acrn-config-tools` is older than the source) | `cf0ad32e4` | 24 tests OK, including 105 golden files for 23 samples |
-| Third-party manager suite | `python -m unittest discover -s tests/python -p "test_*.py"` | `cf0ad32e4` | 28 tests OK |
-| Full package build | `nice -n 5 make configurator` (repository root) | `cf0ad32e4` | Exit 0 in 68 s. `.deb` 13,826,208 bytes (package 0.3.0 amd64, 17 entries, `usr/bin/acrn-configurator` 22,735,704 bytes, no `-dirty` suffix), `.rpm` 13,832,385 bytes, AppImage 92,482,040 bytes. No Istanbul counters in `dist/assets`; the only `__coverage__` text is the worker's coverage-message handler from `host.ts` |
-| Combined coverage | `yarn test:coverage` (private displays) | Code of `cf0ad32e4`, before it was split into commits | Vitest 325 tests; E2E 95/95 (83 native in 2 shards + 12 browser), no retries; standalone E2E gate 97.52 / 96.30 (886/920) / 98.08 / 97.56; combined gate 99.44 / 97.37 / 99.20 / 99.43; both above 95% |
-| Native save-path goldens | Native E2E tests for `generic_board` shared and hybrid | `599bc9f9a` | `config_summary.rst` and `launch_user_vm_id{1,2}.sh` byte-identical on the first run; `scenario.xml` semantically equal. Temporarily edited goldens (`MEM_LOGLEVEL` 5 to 6, one byte added to a launch script, an extra launch-script name) each made the test fail |
-| Idle-host E2E benchmark | `yarn test:e2e`, non-instrumented builds | `cf0ad32e4` code | 95/95 in every run, no retries: 2 shards 226.0 s and 223.2 s; 3 shards 157.5 s; 4 shards 125.9 s; 2 to 5 DOM-click fallbacks per run |
+| Static checks | `yarn lint`; `yarn typecheck`; `yarn format:check` | `afb2edbd4` | All exit 0; `typecheck` runs with `strict: true` |
+| Unit and component tests | `yarn test` | `afb2edbd4` | 40 files, 325/325 passed |
+| Rust tests and format | `cargo test --manifest-path src-tauri/Cargo.toml`; `cargo fmt --check` | `afb2edbd4` | 15 passed, 0 failed; format clean |
+| Rust with the E2E feature and clippy | `cargo test --features e2e`; `cargo clippy --all-targets -- -D warnings` with and without `--features e2e` | `19ed993b4` (no file under `src-tauri/` changed since) | 15 passed; clippy clean in both configurations |
+| Engine Python suite | `python -m unittest discover -s engine/python/tests -p "test_*.py"` (venv; `PYTHONPATH=engine/python/src:misc/config_tools` because the venv's non-editable `acrn-config-tools` is older than the source) | `afb2edbd4` | 24 tests OK, including 105 golden files for 23 samples |
+| Third-party manager suite | `python -m unittest discover -s tests/python -p "test_*.py"` | `afb2edbd4` | 28 tests OK |
+| Full package build | `nice -n 5 make configurator` (repository root, venv active) | `afb2edbd4` | Exit 0 in 58 s; `.deb`, `.rpm` and AppImage built. `.deb` 13,826,088 bytes, no `-dirty` suffix, byte-identical to the Tauri bundle `.deb`; `dpkg-deb -I`: acrn-configurator 0.3.0 amd64, Installed-Size 22275, depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`; `dpkg-deb -c`: 17 entries, `usr/bin/acrn-configurator` 22,735,576 bytes. `.rpm` 13,832,634 bytes, AppImage 92,477,944 bytes. In `dist/assets`, no `cov_*()` counters and no `istanbul` text; the only `__coverage__` text is the worker's coverage-message handler from `host.ts`. A first attempt without the venv failed at once (system `python3` has no `lxml`) and changed nothing |
+| Combined coverage | `yarn test:coverage` (private displays) | `afb2edbd4` | Exit 0 in 274 s. Vitest 325/325; E2E 95/95 (native 40 + 43 in 2 shards, browser 12), no retries; standalone E2E gate 97.52 (1932/1981) / 96.30 (886/920) / 98.08 (615/627) / 97.56 (1886/1933); combined gate 99.44 / 97.37 / 99.20 / 99.43; both above 95%. Native-only 88.20 / 79.89 / 90.95 / 88.20 (not gated). `src/App.vue` again in `coverage/e2e/dropped.json` |
+| Native save-path goldens | Native E2E tests for `generic_board` shared and hybrid | `599bc9f9a`; rerun on `afb2edbd4` | Both passed in the `afb2edbd4` coverage run (5.1 s and 4.2 s). When added: `config_summary.rst` and `launch_user_vm_id{1,2}.sh` byte-identical on the first run, `scenario.xml` semantically equal, and temporarily edited goldens (`MEM_LOGLEVEL` 5 to 6, one byte added to a launch script, an extra launch-script name) each made the test fail |
+| Idle-host E2E benchmark | `yarn build:e2e && yarn build:web` (21.5 s and 7.5 s), then `yarn test:e2e` 4 times back to back | `afb2edbd4` | 95/95 in every run, no retries: 2 shards 226.1 s and 224.8 s; 3 shards 157.4 s; 4 shards 127.3 s; 4, 5, 4 and 2 DOM-click fallbacks. 1-minute load average 0.6 to 3.7 before the runs. The `cf0ad32e4` set (226.0, 223.2, 157.5, 125.9 s) reproduced within 1.6% |
 | Private E2E displays | `yarn test:e2e` with a watcher on the desktop `:0` | `33995de55` | 93/93 twice (223.8 s, 222.9 s), no retries; the desktop window tree, X clients and `wayland-0` connections did not change; SIGINT/SIGTERM/SIGHUP exit with 130/143/129 and leave no display processes |
+| Integrated tree on the WSLg desktop | Full regression after the track integration, `DISPLAY=:0 yarn test:e2e` | `19ed993b4` | 93/93 (native 36 + 45, browser 12), no retries, 264.9 s; the last WSLg baseline before the private displays |
 | Engine worker responsiveness | Spike script in the Track D worktree (`spike-save.mjs`) | Track D tip, before integration | A native save took 2828 ms in the worker while the page answered 87 probes, the slowest in 54 ms; native E2E 81/81 and browser 12/12 |
 | TypeScript strict | `yarn vue-tsc --noEmit --strict` before the change; `yarn typecheck` after | `1435c726c` | 6 errors before, 0 after |
-| Fresh checkout | Clone into `/tmp`, new venv and empty yarn/cargo/pip caches, README steps, then `nice -n 10 make configurator` | `cf0ad32e4` | Succeeded on the fifth `make` run. pip upgrade 108.3 s, requirements 28.1 s, `yarn install --frozen-lockfile` 110.7 s; `make` runs 226.6 s (failed: `cdn.jsdelivr.net` timeout), 508.2 s, 180.5 s, 184.4 s (failed: `failed to run linuxdeploy`), 49.3 s (passed). README steps 1397.7 s in total. Produced `.deb` 13,826,792 bytes, `.rpm`, and AppImage; `generated/scenario.json` identical to the main tree |
+| Fresh checkout | `git clone` into `/tmp/acrn-fresh`, new venv, empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, the README steps, then `nice -n 10 make configurator` with `CARGO_BUILD_JOBS=8` | `afb2edbd4` | Succeeded on the third `make` run. Clone 0.3 s, venv 1.6 s, pip upgrade 3.4 s, requirements 27.7 s (Sphinx 8.2.3), `yarn install --frozen-lockfile` 797.8 s (4 network retries; Corepack downloaded Yarn 1.22.22). `make` runs: 330.9 s (285 crates; 2 asset retries that then succeeded; `.deb` and `.rpm` bundled; AppImage failed with `` failed to bundle project: `timeout: global` `` downloading `AppRun-x86_64`), 161.8 s (same failure), 1052.4 s (passed, mostly downloading `linuxdeploy`). 2508 s from clone to the end of the build. `.deb` 13,826,602 bytes (identical to its Tauri bundle copy), `.rpm` 13,833,365 bytes, AppImage 92,477,944 bytes; both private wheels built; `generated/scenario.json`, `schema/sliced.xsd` and `schema/allchecks.xsd` identical to the main tree; no tracked file changed. A cached `yarn tauri build --bundles appimage` rerun took 72.9 s with no download |
 
 Not run:
 
@@ -673,14 +713,17 @@ Not run:
   browser and Windows suite files and with the signal and missing-tool paths.
 - E2E on the WSLg desktop after `33995de55`; the runner now uses private
   displays by default.
-- Installing or launching the produced `.deb`; only its metadata and contents
-  were checked.
-- `cargo clippy` and `cargo test --features e2e` on `cf0ad32e4` itself (they
+- Installing or launching the produced `.deb`, `.rpm` or AppImage; only the
+  `.deb` metadata and contents were checked.
+- `cargo clippy` and `cargo test --features e2e` on `afb2edbd4` itself (they
   ran on `19ed993b4`; no Rust file changed afterwards).
+- Tests in the fresh clone; that check was build-only.
 - A fresh-checkout build without network failures, so a pure build time is
   not known.
 - Separate full runs of each intermediate commit; the full runs used the
   final trees listed above.
+- Any build or test for the documentation commits after `afb2edbd4`; they
+  change Markdown only.
 
 ---
 

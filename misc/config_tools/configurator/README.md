@@ -50,7 +50,9 @@ page thread. For developers this means:
   synchronous variant.
 - The worker runs one Python call at a time, in the order the requests were
   sent, so results arrive in request order. While a call runs, the page keeps
-  rendering and handling input.
+  rendering and handling input (in a measurement, a native save took 2.8 s in
+  the worker while the page answered every probe within 54 ms). A long call
+  still delays every engine request queued behind it.
 - An engine call cannot be aborted. If the user changes the Board, the
   document, or the active VM while a call is in flight, the result must be
   dropped: the stores check their `revision` counters before applying an
@@ -172,12 +174,16 @@ from a public package index. Python operations are imported from
 `build/assets/` is required.
 
 A fresh checkout was built on 2026-11-23 by following these steps exactly (new
-virtual environment, empty pip, Yarn and Cargo caches, WSL Ubuntu 24.04). Every
-command worked as written, and `make configurator` produced the `.deb`,
-`.rpm`, and AppImage. It took five `make configurator` runs, though: the first
-four stopped on network downloads (a `cdn.jsdelivr.net` timeout, then
-`failed to run linuxdeploy` three times), not on source errors. The README
-steps took about 23 minutes in total on that network. See
+virtual environment, empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, WSL
+Ubuntu 24.04). Every command worked as written, nothing was missing from the
+steps, and `make configurator` produced the `.deb`, `.rpm`, and AppImage plus
+both private wheels; the generated schema files were identical to those of an
+existing development tree. It took three `make configurator` runs, though: the
+first two stopped while the AppImage bundler downloaded its runtime from
+GitHub, not on a source error. From clone to finished packages it took about
+42 minutes on that network, of which `yarn install` took about 13 minutes and
+the successful `make` run about 18 minutes, mostly AppImage tool downloads.
+Faster networks need much less. See
 [Network access during the build](#network-access-during-the-build).
 
 ## Build and run
@@ -216,28 +222,48 @@ Tauri's other Linux bundles remain under
 `make configurator` needs network access from start to finish, not only for
 the dependency installation above:
 
+- `yarn install` first lets Corepack download Yarn 1.22.22 itself (the
+  version pinned by `packageManager` in `package.json`) when the Corepack
+  cache is empty;
 - `python -m build` downloads its build backend (setuptools) for each wheel;
 - `scripts/third_party_manager.py install` downloads Pyodide and its wheels
   from GitHub, `cdn.jsdelivr.net`, and `files.pythonhosted.org` and checks
   their SHA-256 hashes;
 - `make configurator` runs `yarn` (not `yarn install --frozen-lockfile`)
   before `yarn build`, and Cargo downloads the Rust crates;
-- the Tauri AppImage bundler downloads `linuxdeploy` and the AppImage runtime
-  from GitHub on every build.
+- the Tauri AppImage bundler downloads `linuxdeploy`, its plugins and the
+  `AppRun` runtime from GitHub the first time. They are cached under
+  `$XDG_CACHE_HOME/tauri` (normally `~/.cache/tauri`), so later builds reuse
+  them, and a rerun after a failure fetches only the files that are still
+  missing.
 
 On a slow or unreliable network, expect failures that are not source errors,
 and rerun `make configurator`:
 
 - The asset installer tries each download 3 times with a 30-second connect
-  timeout. When one file still fails, it deletes the whole Pyodide download, so
-  the next run downloads it again.
-- `failed to run linuxdeploy` comes from the AppImage step. It happens after
-  the `.deb` and `.rpm` are bundled, but `make` stops before copying the
+  timeout and prints `failed (attempt n/3)` for each retry. When one file
+  still fails, it deletes the whole Pyodide download, so the next run
+  downloads it again.
+- The AppImage step fails with
+  `` failed to bundle project: `timeout: global` `` when a GitHub download
+  times out, or with `failed to run linuxdeploy`. Both happen after the
+  `.deb` and `.rpm` are bundled, but `make` then stops with
+  `make: *** [Makefile:119: configurator] Error 255` before copying the
   `.deb` to `build/`. Tauri hides the linuxdeploy output; run
   `yarn tauri build --verbose` from this directory to see it.
 
-The fresh-checkout build described above hit both failures before it
-succeeded.
+The fresh-checkout build described above failed twice with the AppImage
+timeout and succeeded on the third run. Its two asset-download retries
+succeeded on the second attempt.
+
+Schema generation with the Sphinx 8 release that `requirements.txt` installs
+prints `'MockConfig' object has no attribute 'intersphinx_cache_limit'` and
+`Download inv data failed, document link will link to search page.`; on any
+branch not named `release_X.Y` it also prints
+`Can't detect current acrn-hypervisor version` and links the latest
+documentation. Neither message stops the build. The first means
+documentation links in the generated schema point to the documentation
+search page.
 
 ### Run in development mode
 
@@ -485,10 +511,11 @@ or a completeness check.
 
 - `E2E_SHARDS` overrides the native shard count (1-8). The default is **2** on
   Linux and fixed at 1 on Windows. On an idle 20-thread host with the private
-  displays, the 95-test run took 226.0 s and 223.2 s with two shards, 157.5 s
-  with three, and 125.9 s with four. Three and four shards passed only once
-  each there and failed UI races before the latest fixes on a loaded host, so
-  the default favors stability; see
+  displays, the latest 95-test benchmark took 226.1 s and 224.8 s with two
+  shards, 157.4 s with three, and 127.3 s with four, within 1.6% of an
+  earlier set. Three and four shards have passed twice each there, but failed
+  UI races before the latest fixes on a loaded host, so the default favors
+  stability; see
   [`scripts/README.md`](scripts/README.md#shard-count).
 - `E2E_BALANCE=round-robin` ignores the recorded durations in
   `test-results/e2e/timings.json` and uses the fixed `ordinal % E2E_SHARDS`

@@ -144,7 +144,7 @@ supported input or required build step.
 | `stores/` | Domain functions and injected engine/platform ports | Orchestrate state without duplicating domain algorithms; check revisions before applying asynchronous results |
 | `features/`, `components/` | Stores, domain helpers, props/emit, form libraries, injected platform ports | Keep presentation and interaction stable; do not import concrete Pyodide/Tauri adapters |
 | Python `engine/python/src/acrn_configurator_engine/` | `acrn_config_tools` and XML/JSON libraries | Receives schemas in request payloads; does not import JavaScript globals |
-| Rust | `commands` → `state` / `config` / `fsutil` | Shared configuration read-modify-write operations use the managed mutex |
+| Rust | `commands` → `state` / `config` / `scopes` / `fsutil`; fallible modules → `error` | Shared configuration read-modify-write operations use the managed mutex; fallible functions return `CommandResult<T>` |
 
 ESLint enforces the important domain and adapter boundaries with
 `no-restricted-imports` and `import/no-restricted-paths`. Run `yarn lint` after
@@ -467,7 +467,8 @@ reports to `coverage/report/`. See the README for the instrumented-build and
 `test:coverage` commands.
 
 Changes to the real UI, native IPC, or save flow require a non-instrumented
-build and `yarn test:e2e` (native and browser suites, run sequentially); use
-`yarn test:coverage` for the combined coverage gate. Preserve `scenario.xml`,
-`config_summary.rst`, and `launch_*.sh` bytes, XML schemas, DOM selectors, and
+build (`yarn build:e2e && yarn build:web`) and `yarn test:e2e`, which runs the
+native shards and the browser suite in parallel on private displays (see
+`scripts/README.md`); use `yarn test:coverage` for the combined coverage
+gate. Preserve `scenario.xml`, `config_summary.rst`, and `launch_*.sh` bytes, XML schemas, DOM selectors, and
 interactions.

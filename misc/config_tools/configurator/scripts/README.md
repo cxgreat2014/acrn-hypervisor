@@ -289,19 +289,21 @@ The default is **2** native shards on Linux and 1 on Windows; `E2E_SHARDS`
   host.
 
 Raise `E2E_SHARDS` to 3 or 4 on a host where repeated runs at that count have
-been clean. The idle-host benchmark below passed once at N=3 and once at N=4;
-that is a data point for such a host, not yet enough runs to change the
-default.
+been clean. The two idle-host benchmark sets below passed twice at N=3 and
+twice at N=4, all on the same host; that supports such a setting on that
+host, but is not yet enough evidence to change the default for every machine.
 
 ### Idle-host benchmark
 
 Measured on 2026-11-23 in WSL Ubuntu 24.04 (20 logical CPUs, 15 GiB) on the
 default private Xvfb + openbox displays, with nothing else of the workflow
-running (1-minute load average 1.1 before the first run). The binary and
-`dist/` came from `yarn build:e2e && yarn build:web` without `VITE_COVERAGE`.
-The four `yarn test:e2e` runs were taken back to back; each passed all 95
-tests (83 native + 12 browser) with no retries. Runner wall time is the
-`E2E summary` line, yarn wall time the whole command:
+running. The binary and `dist/` came from `yarn build:e2e && yarn build:web`
+without `VITE_COVERAGE`. Each set of four `yarn test:e2e` runs was taken back
+to back; every run passed all 95 tests (83 native + 12 browser) with no
+retries. Runner wall time is the `E2E summary` line, yarn wall time the whole
+command.
+
+Set 1, code of `cf0ad32e4` (1-minute load average 1.1 before the first run):
 
 | Shards | Result | Runner wall | yarn wall | Per test | Click fallbacks |
 | --- | --- | --- | --- | --- | --- |
@@ -310,13 +312,25 @@ tests (83 native + 12 browser) with no retries. Runner wall time is the
 | 3 | 95/95 | 157.5 s | 157.7 s | 1.66 s | 2 |
 | 4 | 95/95 | 125.9 s | 126.0 s | 1.33 s | 5 |
 
-Per test is runner wall time divided by the 95 tests. For comparison, the
+Set 2, `afb2edbd4` (the same code; `yarn build:e2e` 21.5 s, `yarn build:web`
+7.5 s; 1-minute load average 0.6 to 3.7 before the runs, mostly left over
+from the previous run of the sequence):
+
+| Shards | Result | Runner wall | yarn wall | Per test | Click fallbacks |
+| --- | --- | --- | --- | --- | --- |
+| 2 (default) | 95/95 | 226.1 s | 226.3 s | 2.38 s | 4 |
+| 2 (default) | 95/95 | 224.8 s | 225.0 s | 2.37 s | 5 |
+| 3 | 95/95 | 157.4 s | 157.5 s | 1.66 s | 4 |
+| 4 | 95/95 | 127.3 s | 127.5 s | 1.34 s | 2 |
+
+The second set reproduces the first within 1.6%. Per test is runner wall time
+divided by the 95 tests. For comparison, the
 WSLg baseline at N=2 took 280.8 s for 90 tests (3.12 s per test), and the six
 earlier default runs on the private displays took 217.0-224.9 s for 93 tests
 (mean 222.3 s, 2.39 s per test). Two default shards are therefore about 24%
 faster per test than the WSLg baseline, and three and four shards cut the
-whole run to 56% and 45% of the baseline wall time. In the four-shard run the
-lanes ended between 119.4 s and 125.9 s (the browser suite started at
+whole run to 56% and 45% of the baseline wall time. In the four-shard run of
+set 1 the lanes ended between 119.4 s and 125.9 s (the browser suite started at
 87.2 s in the first free lane), so the balanced split kept the lanes within
 about 7 s of each other.
 
