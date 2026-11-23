@@ -46,16 +46,6 @@ export class WebMockFs implements FsPort {
     }
   }
 
-  private parentPath(path: string): string {
-    const normalized = path.replace(/\\/g, '/')
-    const index = normalized.lastIndexOf('/')
-    if (index < 0) {
-      return ''
-    }
-    const parent = normalized.slice(0, index) || '/'
-    return path.includes('\\') ? parent.replace(/\//g, '\\') : parent
-  }
-
   private childPaths(path: string): { files: string[]; directories: string[] } {
     const prefix =
       path.endsWith('/') || path.endsWith('\\') ? path : path + (path.includes('\\') ? '\\' : '/')
