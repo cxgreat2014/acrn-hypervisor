@@ -303,7 +303,7 @@ to back; every run passed all 95 tests (83 native + 12 browser) with no
 retries. Runner wall time is the `E2E summary` line, yarn wall time the whole
 command.
 
-Set 1, code of `cf0ad32e4` (1-minute load average 1.1 before the first run):
+Set 1, code of `8124a93de` (1-minute load average 1.1 before the first run):
 
 | Shards | Result | Runner wall | yarn wall | Per test | Click fallbacks |
 | --- | --- | --- | --- | --- | --- |
@@ -312,7 +312,7 @@ Set 1, code of `cf0ad32e4` (1-minute load average 1.1 before the first run):
 | 3 | 95/95 | 157.5 s | 157.7 s | 1.66 s | 2 |
 | 4 | 95/95 | 125.9 s | 126.0 s | 1.33 s | 5 |
 
-Set 2, `afb2edbd4` (the same code; `yarn build:e2e` 21.5 s, `yarn build:web`
+Set 2, `60677f00f` (the same code; `yarn build:e2e` 21.5 s, `yarn build:web`
 7.5 s; 1-minute load average 0.6 to 3.7 before the runs, mostly left over
 from the previous run of the sequence):
 
