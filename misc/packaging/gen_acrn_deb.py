@@ -224,7 +224,11 @@ def create_configurator_deb(version, build_dir):
     add_cmd_list(cmd_list, 'bash -c "rm -f ./configurator/public/third-party/acrn_config_tools-3.0-py3-none-any.whl ./configurator/public/third-party/acrn_configurator_engine-0.1.0-py3-none-any.whl"', config_tools_path)
     add_cmd_list(cmd_list, 'python3 scripts/third_party_manager.py install', configurator_path)
     add_cmd_list(cmd_list, 'yarn', configurator_path)
-    add_cmd_list(cmd_list, 'yarn build', configurator_path)
+    # Package only the .deb this script publishes. The RPM and AppImage
+    # bundlers download unpinned tools (linuxdeploy and its plugins) and a
+    # failure there would discard an already built .deb; CI builds those
+    # bundles in a separate step.
+    add_cmd_list(cmd_list, 'yarn tauri build --bundles deb', configurator_path)
     run_cmd_list(cmd_list)
 
     orig_deb_name = [x for x in os.listdir(deb_dir) if x.endswith('.deb')]

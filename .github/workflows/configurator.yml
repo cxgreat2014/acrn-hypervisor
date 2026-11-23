@@ -170,6 +170,13 @@ jobs:
         working-directory: .
         run: make configurator
 
+      - name: Build RPM and AppImage packages
+        if: matrix.platform == 'linux'
+        shell: bash
+        # make configurator packages only the .deb; the other Linux bundles
+        # reuse the release binary it built.
+        run: yarn tauri build --bundles rpm,appimage
+
       - name: Verify Linux packages
         if: matrix.platform == 'linux'
         shell: bash

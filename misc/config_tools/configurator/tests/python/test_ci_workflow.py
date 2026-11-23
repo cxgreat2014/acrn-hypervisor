@@ -84,6 +84,27 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertEqual(len(deb_globs), 1,
                          f'expected exactly one .deb upload glob, found {deb_globs}')
 
+    def test_linux_workflow_builds_rpm_and_appimage_separately(self):
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        make_step = workflow.index('run: make configurator')
+        bundle_step = workflow.index('yarn tauri build --bundles rpm,appimage')
+        verify_step = workflow.index('- name: Verify Linux packages')
+        self.assertLess(make_step, bundle_step)
+        self.assertLess(bundle_step, verify_step,
+                        'the RPM and AppImage must exist before they are verified')
+        for artifact in ['bundle/rpm/*.rpm', 'bundle/appimage/*.AppImage']:
+            self.assertIn(artifact, workflow[verify_step:],
+                          f'the Linux job must still verify and upload {artifact}')
+
+    def test_configurator_deb_build_packages_only_the_deb(self):
+        source = GEN_DEB.read_text(encoding='utf-8')
+        start = source.index('def create_configurator_deb(')
+        body = source[start:source.index('\ndef ', start + 1)]
+        self.assertIn("'yarn tauri build --bundles deb'", body)
+        self.assertNotIn("'yarn build'", body,
+                         'building every bundle lets an AppImage failure '
+                         'discard the .deb')
+
     def test_requirements_are_version_bounded(self):
         for line in REQUIREMENTS.read_text(encoding='utf-8').splitlines():
             if not line.strip():
