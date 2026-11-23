@@ -103,6 +103,86 @@ class EngineOperationTests(unittest.TestCase):
             "POST_LAUNCHED_VM", {vm["load_order"] for vm in scenario["vm"]}
         )
 
+    def hybrid_scenario_with_epc_size(self, size):
+        source = (DATA_DIR / "generic_board/hybrid.xml").read_text(encoding="utf-8")
+        root = etree.fromstring(source.encode("utf-8"))
+        epc_sizes = root.findall("vm/epc_section/size")
+        self.assertEqual(1, len(epc_sizes))
+        epc_sizes[0].text = size
+        return etree.tostring(root, encoding="unicode")
+
+    def assert_epc_size_kept(self, scenario, size):
+        vms = scenario["acrn-config"]["vm"]
+        self.assertEqual({"base": "0", "size": size}, vms[0]["epc_section"])
+        # The integer memory size shares the key name and is still converted.
+        memory_sizes = [vm["memory"]["size"] for vm in vms if "size" in vm.get("memory", {})]
+        self.assertTrue(memory_sizes)
+        for memory_size in memory_sizes:
+            self.assertIsInstance(memory_size, int)
+
+    def test_load_scenario_keeps_hexadecimal_epc_size(self):
+        for size in ("0x800000", "0"):
+            with self.subTest(size=size):
+                result = json.loads(
+                    self.call(
+                        "loadScenario",
+                        {
+                            "scenario": self.hybrid_scenario_with_epc_size(size),
+                            "scenarioJsonSchema": self.scenario_json_schema,
+                        },
+                    )
+                )
+                self.assert_epc_size_kept(result, size)
+
+    def test_populate_default_values_keeps_hexadecimal_epc_size(self):
+        result = json.loads(
+            self.call(
+                "populateDefaultValues",
+                {
+                    "scenario": self.hybrid_scenario_with_epc_size("0x800000"),
+                    "scenarioJsonSchema": self.scenario_json_schema,
+                },
+            )
+        )
+        self.assert_epc_size_kept(result["json"], "0x800000")
+        root = etree.fromstring(result["xml"].encode("utf-8"))
+        self.assertEqual(["0x800000"], [e.text for e in root.findall("vm/epc_section/size")])
+
+    def test_load_scenario_falls_back_to_key_names_outside_the_schema(self):
+        # Positions the schema does not describe keep the bare-name rules:
+        # "@id" is not a schema property but is still an integer, and a
+        # schema without a usable structure converts every integer key.
+        scenario = (
+            "<acrn-config><vm id='3'><memory><size>16</size></memory>"
+            "<epc_section><size>32</size></epc_section></vm></acrn-config>"
+        )
+        flat_schema = json.dumps(
+            {
+                "definitions": {
+                    "Memory": {"properties": {"size": {"type": "integer"}}},
+                    "VM": {"properties": {"vm": {"type": "array"}}},
+                },
+                "properties": {"acrn-config": {"$ref": "#/definitions/Missing"}},
+            }
+        )
+        result = json.loads(
+            self.call("loadScenario", {"scenario": scenario, "scenarioJsonSchema": flat_schema})
+        )
+        self.assertEqual(
+            {
+                "acrn-config": {
+                    "vm": [
+                        {
+                            "@id": 3,
+                            "memory": {"size": 16},
+                            "epc_section": {"size": 32},
+                        }
+                    ]
+                }
+            },
+            result,
+        )
+
     def test_populate_default_values(self):
         result = json.loads(
             self.call(
