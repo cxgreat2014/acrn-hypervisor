@@ -89,7 +89,8 @@ misc/config_tools/configurator/
 └── src-tauri/src/
     ├── main.rs                # Builder, managed AppState, command registry
     ├── commands/              # fs, history, workspace
-    ├── state.rs               # AppState and Workspace
+    ├── state.rs               # AppState (config, filesystem scopes, E2E dialog)
+    ├── scopes.rs              # FsScopes: approved workspaces and granted files
     ├── config.rs              # UserConfig and corrupt-config protection
     ├── fsutil.rs              # Atomic replacement and directory traversal
     └── error.rs               # CommandError {code, message}; CommandResult<T>
@@ -115,9 +116,13 @@ live in `src/features/configuration/editor/fields/`. There is no `app/`,
    installed as a browser global.
 3. Bootstrap failures (including a worker that cannot load) reject
    `client.ready`, so the application does not mount without an engine.
-4. Create Pinia and install `createServicePlugin({engine, platform})`.
-5. Install Pinia, BootstrapVue3, naive-ui, and the router on the Vue app.
-6. Await `useWorkspaceStore(pinia).initialize()` and mount the app.
+4. Register a router guard: entering the `Config` route first calls
+   `platform.fs.openWorkingFolder` with the route's working folder and
+   returns to `Welcome` when the backend rejects it, so a route parameter
+   alone never opens a folder that was not approved.
+5. Create Pinia and install `createServicePlugin({engine, platform})`.
+6. Install Pinia, BootstrapVue3, naive-ui, and the router on the Vue app.
+7. Await `useWorkspaceStore(pinia).initialize()` and mount the app.
 
 The service plugin uses `markRaw` for the engine and platform objects on Pinia
 stores. It exposes the same objects as `$engine` and `$platform` on stores and
@@ -279,7 +284,8 @@ order are unchanged.
 and trailing-separator helpers without importing Tauri. The Tauri adapter uses
 native IPC and plugins; WebMock supplies browser equivalents.
 
-The backend manages `AppState {config, fs_scopes, e2e_dialog}` once at startup.
+The backend manages `AppState {config, fs_scopes}` once at startup; builds with
+the `e2e` Cargo feature add an `e2e_dialog` field for the scripted dialogs.
 History read-modify-write operations occur under one lock. Filesystem commands
 are constrained by a session-only `FsScopes`:
 
@@ -300,12 +306,16 @@ working folders are created by `approve_workspace` after confirmation.
 replacement while preserving permissions. Windows uses `MoveFileExW`, and
 failures clean up temporary files.
 
-The IPC surface is limited to the scoped filesystem commands, the workspace and
-dialog commands (`pick_workspace`, `approve_workspace`, `open_workspace`,
-`pick_import_file`), history commands, `get_home`, and `open_devtools`.
-Release builds compile without developer tools and apply the Content Security
-Policy declared in `src-tauri/tauri.conf.json`. The `e2e_*` commands are inert
-unless the application is started with `ACRN_CONFIGURATOR_E2E=1`.
+The IPC surface is limited to the scoped filesystem commands (`acrn_read`,
+`acrn_write`, `acrn_read_dir`, `acrn_remove_file`), the workspace and dialog
+commands (`pick_workspace`, `approve_workspace`, `open_workspace`,
+`pick_import_file`), the history commands (`get_history`, `add_history`, and
+`force_reset`, which the current frontend does not call), `get_home`, and
+`open_devtools`. Release builds compile without developer tools
+(`open_devtools` stays registered but does nothing) and apply the Content
+Security Policy declared in `src-tauri/tauri.conf.json`. The `e2e_*` commands
+are compiled only with the `e2e` Cargo feature (`yarn build:e2e`) and are inert
+unless the application is also started with `ACRN_CONFIGURATOR_E2E=1`.
 
 ### 6.1 Command Error Contract
 

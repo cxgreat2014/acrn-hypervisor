@@ -209,8 +209,10 @@ durations in `test-results/e2e/timings.json` (`timings-coverage.json` for
 `E2E_SHARD_PLAN`. Tests the plan does not name, and every test when there are
 no timings or `E2E_BALANCE=round-robin` is set, fall back to
 `ordinal % E2E_SHARDS`. All workers compute the same answer, so a test runs in
-exactly one shard. Each passing run refreshes the timings (averaged with the
-previous value so one noisy run does not reshuffle the plan); the files are
+exactly one shard. Every run that is not interrupted refreshes the timings
+from the tests that passed, and the browser suite's duration when it passed
+(each value is averaged with the previous one so one noisy run does not
+reshuffle the plan). Tests that no longer exist are dropped. The files are
 build output under `test-results/` and are not committed. Deleting them
 returns to the round-robin split.
 
@@ -228,8 +230,12 @@ taking over a finished lane keeps the session count at the shard count. The
 plan reserves the browser suite's measured duration in lane 0, so that lane
 gets less native work and usually finishes first.
 
-**Retries.** Only a worker whose failed output reports a lost WebDriver
-session is retried, once; the other workers keep running and keep their
+**Failures and retries.** A job fails when its process exits with a non-zero
+status, when its TAP output reports a failed test (`# fail` above 0 or a
+`not ok` line), or when it passed no test at all. Only a failed worker whose
+output reports a lost WebDriver session (`invalid session id`,
+`session deleted`, `no such session` or `session not created`) is retried,
+once, on a fresh display; the other workers keep running and keep their
 results. Any other failure is reported without a retry. The first attempt's
 log stays next to the retry log (`native-<n>.log`, `native-<n>.retry-1.log`),
 and the completeness check uses the retry's manifest and results.
@@ -243,7 +249,13 @@ test/pass/fail counts, attempts, start/end offsets, busy time and click
 fallbacks of every job, the ten slowest tests, the retries, and any split
 problem. The plan is in `parallel/plan.json`; keep it
 together with the logs when reporting a failure, because the timing-balanced
-split can group tests differently from one run to the next.
+split can group tests differently from one run to the next
+(`E2E_BALANCE=round-robin` gives a fixed split). For every failed job the
+runner also prints the path of its log and up to 20 `not ok` or `error:`
+lines. It exits with 0 only when every job passed and the completeness check
+found no problem; otherwise it exits with 1. An interrupted run (SIGINT,
+SIGTERM or SIGHUP) neither refreshes the timings nor prints the summary, and
+exits with 128 + the signal number.
 
 **Polling.** The native and browser `waitUntil` helpers poll every 100 ms
 (`E2E_POLL_INTERVAL_MS`). With the former 250 ms interval each native shard

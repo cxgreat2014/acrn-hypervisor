@@ -375,8 +375,10 @@ not import a JavaScript schema getter.
 ## 6. Lifecycle, Bootstrap, and Python Distributions
 
 `bootstrapPyodide()` runs inside the worker. It loads the runtime from
-`/third-party/pyodide/`, installs `micropip`, `lxml`, and `beautifulsoup4`, and
-then installs xmltodict, elementpath, defusedxml, and xmlschema. It returns the
+`/third-party/pyodide/`, loads the Pyodide packages `micropip`, `lxml`, and
+`beautifulsoup4`, and then installs the xmltodict 0.12.0, elementpath 4.8.0,
+defusedxml 0.7.1, and xmlschema 3.4.5 wheels from `/third-party/` with
+`deps=False`, so no request reaches an external package index. It returns the
 initialized runtime to the engine host; nothing is assigned to a global.
 
 The two Configurator Python distributions are built and staged independently:

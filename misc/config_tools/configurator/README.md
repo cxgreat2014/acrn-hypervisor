@@ -41,12 +41,46 @@ Configurator/Python facade or browser-global Pyodide runtime is used.
 See [the architecture guide](docs/architecture.md) and
 [the engine protocol](docs/engine-protocol.md) for dependency rules and DTOs.
 
+### Working with the engine worker
+
+The Python engine (Pyodide) runs in a dedicated module Web Worker, never on the
+page thread. For developers this means:
+
+- Every `$engine` method returns a Promise. Always `await` it; there is no
+  synchronous variant.
+- The worker runs one Python call at a time, in the order the requests were
+  sent, so results arrive in request order. While a call runs, the page keeps
+  rendering and handling input.
+- An engine call cannot be aborted. If the user changes the Board, the
+  document, or the active VM while a call is in flight, the result must be
+  dropped: the stores check their `revision` counters before applying an
+  engine result, and new store actions must do the same.
+- Long operations show `BusyOverlay`: it blocks pointer input during a save
+  and lets clicks through during Board/Scenario loads.
+- Failures reject with `EngineError` (`kind`, `method`, `cause`). A worker
+  that cannot start rejects `client.ready`, and the application does not
+  mount.
+- Startup waits for the worker to load Pyodide and the wheels; the console
+  prints `Pyodide Load Time`. In the browser developer tools the worker
+  appears as `acrn-configurator-engine`, with its own console and debugger.
+- To add an engine method, change Python, `protocol.ts`, `types.ts`, and
+  `PyodideEngine`; the worker host forwards every request unchanged. Unit
+  tests (`tests/frontend/engine/pyodide.spec.ts`) connect the client to the
+  real host through an in-process channel with a fake dispatcher.
+
+Native commands report failures as `PlatformError {code, message}`; the codes
+are listed in the
+[command error contract](docs/architecture.md#61-command-error-contract).
+
 ## Supported platforms
 
-- Linux: Debian packages (`.deb`); AppImage and RPM bundles are also produced
-  when their build tools are available.
+- Linux: Debian packages (`.deb`), RPM packages and an AppImage. The Tauri
+  configuration builds every bundle type (`"targets": "all"`), so
+  `make configurator` succeeds only when all three bundles build; see
+  [Network access during the build](#network-access-during-the-build).
 - Windows 10 and 11: MSI and NSIS installers when built on Windows.
-- Native WebDriver tests run on Linux/WebKitGTK and Windows/WebView2.
+- Native WebDriver suites exist for Linux/WebKitGTK and Windows/WebView2; see
+  [End-to-end tests](#end-to-end-tests) for where each one runs.
 
 ## Development setup
 
@@ -100,6 +134,10 @@ yarn install --frozen-lockfile
 On Windows, use `python` instead of `python3` and activate the virtual
 environment with the appropriate script under its `Scripts` directory.
 
+The clone command checks out the default branch. To build another branch or a
+fork, clone that repository or run `git checkout <branch>` before installing
+the dependencies.
+
 ### Generated inputs and private Python wheels
 
 A clean build generates inputs in this order:
@@ -131,8 +169,16 @@ from a public package index. Python operations are imported from
 `acrn_configurator_engine.dispatch`.
 
 `src/main.js` imports `generated/scenario.json` directly; no schema copy under
-`build/assets/` is required. Fresh-checkout and fresh-download builds were not
-rerun for this documentation-only update.
+`build/assets/` is required.
+
+A fresh checkout was built on 2026-11-23 by following these steps exactly (new
+virtual environment, empty pip, Yarn and Cargo caches, WSL Ubuntu 24.04). Every
+command worked as written, and `make configurator` produced the `.deb`,
+`.rpm`, and AppImage. It took five `make configurator` runs, though: the first
+four stopped on network downloads (a `cdn.jsdelivr.net` timeout, then
+`failed to run linuxdeploy` three times), not on source errors. The README
+steps took about 23 minutes in total on that network. See
+[Network access during the build](#network-access-during-the-build).
 
 ## Build and run
 
@@ -164,6 +210,34 @@ acrn-configurator
 
 Tauri's other Linux bundles remain under
 `misc/config_tools/configurator/src-tauri/target/release/bundle/`.
+
+### Network access during the build
+
+`make configurator` needs network access from start to finish, not only for
+the dependency installation above:
+
+- `python -m build` downloads its build backend (setuptools) for each wheel;
+- `scripts/third_party_manager.py install` downloads Pyodide and its wheels
+  from GitHub, `cdn.jsdelivr.net`, and `files.pythonhosted.org` and checks
+  their SHA-256 hashes;
+- `make configurator` runs `yarn` (not `yarn install --frozen-lockfile`)
+  before `yarn build`, and Cargo downloads the Rust crates;
+- the Tauri AppImage bundler downloads `linuxdeploy` and the AppImage runtime
+  from GitHub on every build.
+
+On a slow or unreliable network, expect failures that are not source errors,
+and rerun `make configurator`:
+
+- The asset installer tries each download 3 times with a 30-second connect
+  timeout. When one file still fails, it deletes the whole Pyodide download, so
+  the next run downloads it again.
+- `failed to run linuxdeploy` comes from the AppImage step. It happens after
+  the `.deb` and `.rpm` are bundled, but `make` stops before copying the
+  `.deb` to `build/`. Tauri hides the linuxdeploy output; run
+  `yarn tauri build --verbose` from this directory to see it.
+
+The fresh-checkout build described above hit both failures before it
+succeeded.
 
 ### Run in development mode
 
@@ -210,7 +284,8 @@ Installers are written below
 `src-tauri\target\release\bundle\msi` and
 `src-tauri\target\release\bundle\nsis`. CI builds these Windows packages,
 runs the WebView2 WebDriver suite against the release executable, and
-silently installs/launches/uninstalls the MSI as a smoke test.
+silently installs, launches, and uninstalls the MSI and the NSIS installer as
+smoke tests.
 
 ## Configuration workflow and save behavior
 
@@ -274,6 +349,11 @@ python -m pip install .
 cd configurator
 python -m pip install --editable engine/python
 ```
+
+Repeat `python -m pip install .` from `misc/config_tools` after pulling changes
+to the parent package. The engine imports `acrn_config_tools` from the
+installed copy, so an older installed version makes engine tests fail with
+errors such as an unexpected keyword argument (for example `objects_inv`).
 
 Run the test commands from `misc/config_tools/configurator` with the Python
 virtual environment activated:
@@ -350,9 +430,11 @@ On Windows, install the WebView2 Evergreen Runtime and the Edge WebDriver
 build matching it, then set `MSEDGEDRIVER` to the absolute path of
 `msedgedriver.exe`. `tauri-driver` treats an explicit `--native-driver` value
 as a path relative to its working directory instead of searching `PATH`, so
-the Windows suite passes `MSEDGEDRIVER` through only when it is set. The local
+the Windows suite passes `MSEDGEDRIVER` through only when it is set. A local
 Windows 11 smoke run of the suite passed 5/5 tests (about 6 seconds) against
-the normal release binary.
+the normal release binary on 2026-11-22, before the engine moved into a Web
+Worker and the native commands switched to structured errors; it has not been
+rerun on Windows since.
 
 ### Display environment
 
@@ -380,8 +462,8 @@ window was evaluated and is not supported. The design, the evaluated
 alternatives (bare Xvfb, matchbox, Xvnc, Weston, Broadway) and the
 measurements are in
 [`scripts/README.md`](scripts/README.md#display-environment). On the
-measurement host the private displays passed the full suites in 217-225 s,
-against about 265 s on the WSLg desktop.
+measurement host the private displays passed the full suites (93 tests) in
+217-225 s, against about 265 s on the WSLg desktop.
 
 ### Parallelism and timeouts
 
@@ -392,18 +474,21 @@ ports, and artifact files. The tests are split by their recorded durations
 fall back to a round-robin split. The browser suite starts in the lane of the
 first native worker that finishes, so no more than `E2E_SHARDS` WebKit
 processes run at once, each on its own private display. Only a worker whose
-WebDriver session was lost is retried, once; the other workers keep their
-results. The run fails unless
-every native test ran in exactly one shard. The runner ends with a per-job
-summary, the ten slowest tests, and the retries. On Windows the single
-WebView2 suite runs as one job, without timings, manifests or retries of other
-jobs.
+WebDriver session was lost is retried, once; the other workers keep running
+and keep their results, and any other failure is reported without a retry.
+The run fails if a job fails or unless every native test ran in exactly one
+shard. The runner ends with a per-job summary (tests, passes, failures,
+attempts, timing, and DOM-click fallbacks), the ten slowest tests, and the
+retries, and writes it to `test-results/e2e/parallel/summary.json`. On
+Windows the single WebView2 suite runs as one job, without timings, manifests
+or a completeness check.
 
 - `E2E_SHARDS` overrides the native shard count (1-8). The default is **2** on
-  Linux and fixed at 1 on Windows. Three and four shards were faster in
-  preliminary measurements on a loaded 20-thread WSLg host (about 200 s and
-  160 s against about 260 s for two shards), but both failed a UI race before
-  the latest fixes, so the default favors stability; see
+  Linux and fixed at 1 on Windows. On an idle 20-thread host with the private
+  displays, the 95-test run took 226.0 s and 223.2 s with two shards, 157.5 s
+  with three, and 125.9 s with four. Three and four shards passed only once
+  each there and failed UI races before the latest fixes on a loaded host, so
+  the default favors stability; see
   [`scripts/README.md`](scripts/README.md#shard-count).
 - `E2E_BALANCE=round-robin` ignores the recorded durations in
   `test-results/e2e/timings.json` and uses the fixed `ordinal % E2E_SHARDS`
@@ -536,8 +621,17 @@ suites, builds on Ubuntu 22.04 and Windows 2022, and uploads these artifacts for
 - `configurator-linux`: Debian, RPM, and AppImage packages;
 - `configurator-windows`: MSI and NSIS installers.
 
+The Windows job also runs the WebView2 E2E suite (`tests/e2e/windows.e2e.js`)
+against the release executable, then silently installs, launches, and
+uninstalls both the MSI and the NSIS installer. The Linux job runs no E2E
+suite; run the Linux native and browser suites locally with `yarn test:e2e`
+(they need no desktop session, see [Display environment](#display-environment)).
+Each CI runner starts from a fresh checkout, so the Linux job also exercises
+the network-dependent build described in
+[Network access during the build](#network-access-during-the-build).
+
 Download artifacts from the completed workflow run on the repository's
 **Actions** page. These CI packages are unsigned development builds, not signed
-release installers. CI coverage does not remove the Linux-only native-E2E and
-fresh-checkout limitations described above; this documentation update did not
-perform a new Windows build or download and install a freshly produced package.
+release installers. The latest local verification, and what has not been
+verified yet, is recorded in section 8 and under Remaining Work of the
+[refactoring plan](docs/refactoring-plan.md).
