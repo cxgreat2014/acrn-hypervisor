@@ -2,7 +2,11 @@ import contextlib
 import copy
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from lxml import etree
@@ -85,6 +89,72 @@ class EngineOperationTests(unittest.TestCase):
         )
         for forms in result["scenarioJSONSchema"].values():
             self.assertEqual({"BasicConfigType", "AdvancedConfigType"}, set(forms))
+
+    def test_load_board_enum_order_ignores_the_hash_seed(self):
+        # String hashing is randomized per process, so set() order differs
+        # between runs. Load the Boards in two processes with different seeds.
+        # cfl-k700-i7 also has sorted PCI device options with equal sort keys.
+        boards = ["generic_board/generic_board.xml", "cfl-k700-i7/cfl-k700-i7.xml"]
+        child = (
+            "import contextlib, io, json, sys\n"
+            "from acrn_configurator_engine.dispatch import dispatch\n"
+            "schema = open(sys.argv[1], encoding='utf-8').read()\n"
+            "results = []\n"
+            "for path in sys.argv[2:]:\n"
+            "    board = open(path, encoding='utf-8').read()\n"
+            "    with contextlib.redirect_stdout(io.StringIO()):\n"
+            "        result = dispatch('loadBoard', {'board': board, 'path': path,\n"
+            "                                        'scenarioJsonSchema': schema})\n"
+            "    results.append(json.loads(result)['scenarioJSONSchema'])\n"
+            "sys.stdout.write(json.dumps(results))\n"
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            schema_path = Path(tmpdir) / "scenario.json"
+            schema_path.write_text(self.scenario_json_schema, encoding="utf-8")
+            outputs = []
+            for seed in ("1", "2"):
+                env = dict(
+                    os.environ,
+                    PYTHONHASHSEED=seed,
+                    PYTHONPATH=os.pathsep.join(p for p in sys.path if p),
+                )
+                completed = subprocess.run(
+                    [sys.executable, "-c", child, str(schema_path)]
+                    + [str(DATA_DIR / board) for board in boards],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    check=True,
+                )
+                outputs.append(json.loads(completed.stdout))
+
+        self.assertEqual(len(boards), len(outputs[0]))
+        for board, first, second in zip(boards, outputs[0], outputs[1]):
+            with self.subTest(board=board):
+                self.assertEqual(first, second)
+
+        # SERIAL_CONSOLE has no sort annotation, so its options keep the
+        # Board document order.
+        hv_schema = outputs[0][0]["HV"]["AdvancedConfigType"]
+        serial_console = hv_schema["definitions"]["DebugOptionsType"]["properties"][
+            "SERIAL_CONSOLE"
+        ]
+        self.assertEqual(
+            ["/dev/ttyS0", "/dev/ttyS1", "/dev/ttyS2", "/dev/ttyS3", "/dev/ttyS4", "None"],
+            serial_console["enum"],
+        )
+
+        # Sorted options are still sorted by their annotation's key.
+        from acrn_configurator_engine.load_board import SORT_KEY_FUNCTIONS
+
+        sort_key = SORT_KEY_FUNCTIONS[
+            "lambda s: (s.split(' ', maxsplit=1)[-1].split(':')[0], s.split(' ')[0])"
+        ]
+        pci_dev = outputs[0][1]["PreLaunchedVM"]["BasicConfigType"]["definitions"][
+            "PCIDevsConfiguration"
+        ]["properties"]["pci_dev"]["items"]
+        self.assertGreater(len(pci_dev["enum"]), 1)
+        self.assertEqual(sorted(pci_dev["enum"], key=sort_key), pci_dev["enum"])
 
     def test_load_scenario(self):
         result = json.loads(

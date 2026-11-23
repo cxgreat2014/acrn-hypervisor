@@ -30,7 +30,9 @@ def get_dynamic_scenario(board, scenario_json_schema):
     def get_enum(source, options, option_names, obj_type):
         elements = [str(x) for x in elementpath.select(source, options) if x]
         element_names = [str(x) for x in elementpath.select(source, option_names) if x]
-        elements = list(set(zip(elements, element_names)))
+        # Keep the first occurrence of each option in document order; set()
+        # order changes with the hash seed of every process.
+        elements = list(dict.fromkeys(zip(elements, element_names)))
         if not elements:
             elements = [("", "")]
         # TODO: Add more converters if needed
