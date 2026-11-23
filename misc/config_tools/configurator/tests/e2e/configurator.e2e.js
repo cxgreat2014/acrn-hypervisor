@@ -1683,6 +1683,26 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             })
             await fs.access(missingFolder)
 
+            // A bare "~" names the home directory itself. The E2E home holds
+            // only the folders created above, so nothing is cleaned.
+            const home = path.join(temporaryRoot, 'home') + path.sep
+            await backToWelcome(driver)
+            form = await welcomeForm(driver, 'Start a new configuration')
+            input = await driver.findElementWithin(form, 'input[type="text"]')
+            await driver.clear(input)
+            await driver.type(input, '~')
+            await clickByTextWithin(driver, form, 'button', 'Use this Folder')
+            await waitUntil(async () => {
+                const body = await driver.bodyText()
+                return body.includes('No board information has been imported yet.') &&
+                    body.includes(`Working folder: ${home}`)
+            }, {
+                timeout: 60000,
+                message: 'the home directory to open as the working folder'
+            })
+            await fs.access(path.join(home, 'acrn-work', 'MyConfiguration'))
+            await fs.access(missingFolder)
+
             await backToWelcome(driver)
             form = await welcomeForm(driver, 'Start a new configuration')
             input = await driver.findElementWithin(form, 'input[type="text"]')
@@ -4181,6 +4201,15 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 }
 
                 out.history = await platform.history.get('Board');
+                // Tauri itself rejects arguments that do not deserialize with
+                // a plain string, not with a structured CommandError.
+                try {
+                    await platform.history.get('NotAHistoryType');
+                    out.invalidHistory = 'resolved';
+                } catch (error) {
+                    out.invalidHistory = String(error);
+                    out.invalidHistoryCode = error.code;
+                }
                 await platform.history.add('Scenario', scenario);
                 out.historyAfterAdd = await platform.history.get('Scenario');
 
@@ -4228,6 +4257,8 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         assert.ok(outcome.openDenied.includes('not in the Configurator')
             || outcome.openDenied.includes('No such file'), outcome.openDenied)
         assert.ok(Array.isArray(outcome.history))
+        assert.equal(outcome.invalidHistoryCode, 'unknown', outcome.invalidHistory)
+        assert.match(outcome.invalidHistory, /NotAHistoryType/)
         assert.ok(outcome.historyAfterAdd.includes(path.join(workingFolder, 'scenario.xml')))
         assert.equal(outcome.approveDenied, 'The working folder was not approved.')
         assert.equal(outcome.approveDeniedCode, 'not_approved')
