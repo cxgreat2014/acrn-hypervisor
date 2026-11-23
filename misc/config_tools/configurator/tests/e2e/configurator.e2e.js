@@ -77,12 +77,15 @@ async function clickElement(driver, element, {selector, text, root} = {}) {
     try {
         await driver.click(element)
     } catch (error) {
-        if (!/not interactable|click intercepted|element is not attached/.test(error.message)) {
+        const reason = /not interactable|click intercepted|element is not attached/.exec(error.message)
+        if (!reason) {
             throw error
         }
         // Animations and concurrent shards can briefly move or cover a real
         // control between measuring and clicking. Re-find the control by
-        // selector/text and dispatch its click handler directly.
+        // selector/text and dispatch its click handler directly. The runner
+        // counts these lines, so a display that needs the fallback shows up.
+        console.log(`E2E click fallback: ${reason[0]} (${selector || 'element'}${text ? ` "${text}"` : ''})`)
         await new Promise(resolve => setTimeout(resolve, 250))
         if (selector && text) {
             await driver.executeScript(`

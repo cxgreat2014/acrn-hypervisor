@@ -10,37 +10,184 @@ WebKitGTK `MiniBrowser`.
 | `e2e-parallel.cjs` | Runs the native suite in duration-balanced isolated shards and the browser suite in the first free lane, then verifies and summarizes the run. |
 | `e2e-results-reporter.mjs` | `node:test` reporter used by `e2e-parallel.cjs` to record each test's name, outcome and duration as JSON. |
 | `e2e-run.cjs` | `node --test` wrapper that retries a suite file once only when the WebDriver session was lost. |
+| `e2e-display.cjs` | Starts and stops the private virtual display (Xvfb plus openbox) that both runners give every Linux job. |
 | `e2e-coverage.cjs` | Merges native and browser coverage and enforces the E2E gate. |
 | `coverage.cjs`, `coverage-canonical.cjs` | Combine unit and E2E coverage. |
 
 ## Display environment
 
 Both suites need a real display; `jsdom` or a headless DOM is not sufficient.
-WSLg works with its normal environment (`DISPLAY=:0`,
-`WAYLAND_DISPLAY=wayland-0`). An X virtual framebuffer also works. Start it
-with a display of your choice and export the variables below; no
-machine-specific path is required:
+On Linux both runners (`e2e-parallel.cjs` for `yarn test:e2e` and
+`yarn test:e2e:coverage`, `e2e-run.cjs` for `yarn test:e2e:serial`) give
+every job attempt its own private X display: an Xvfb server with the openbox
+window manager, started by `e2e-display.cjs`. No window appears on the
+developer's desktop, and the developer's mouse, keyboard and focus changes
+cannot reach the application under test, so the suites can run while the
+machine is in use. Install the two packages once:
+
+```bash
+sudo apt-get install -y xvfb openbox
+```
+
+When a required program is missing, the runner stops before any suite starts
+and prints the package to install. `E2E_DISPLAY` selects the display:
+
+| `E2E_DISPLAY` | Display | Use |
+| --- | --- | --- |
+| `openbox` (default) | Private Xvfb + openbox per job | Normal local and CI runs |
+| `xvfb` | Private Xvfb per job, no window manager | Diagnosis only; maximize/restore are no-ops |
+| `host` | The caller's `DISPLAY` / `WAYLAND_DISPLAY`, unchanged | Debugging: watch the windows on the desktop (for example WSLg) |
+
+For example, `E2E_DISPLAY=host yarn test:e2e` runs on the current desktop as
+before. Windows ignores the variable and always uses the desktop.
+
+### How the private display works
+
+- **Display number.** The helper scans upward from `:90` for a number that
+  has no `/tmp/.X11-unix/X<n>` socket, no `/tmp/.X<n>-lock` lock file and no
+  abstract socket in `/proc/net/unix`, and starts
+  `Xvfb :<n> -displayfd 3 -screen 0 1920x1080x24 -nolisten tcp -nolisten unix -noreset`.
+  The server's own lock file makes the claim atomic; if another process won
+  the race, Xvfb exits and the helper tries the next number. Xvfb's automatic
+  `-displayfd` search is not used because under WSLg `/tmp/.X11-unix` is a
+  read-only mount and `:0` has a socket file but no lock file: the search
+  would claim `:0` on the abstract socket, which X clients of the desktop try
+  before the socket file. With `-nolisten unix` the server
+  listens only on the abstract socket, so a killed server leaves no socket
+  file behind.
+- **Readiness.** The runner waits for Xvfb to write its display number to
+  file descriptor 3, then starts `openbox --sm-disable` with an empty private
+  `XDG_CONFIG_HOME` (the distribution `rc.xml`, not the developer's) and waits
+  for its `--startup` command to create a marker file. Three displays start in
+  about 0.1 s.
+- **Environment.** `tauri-driver`, `WebKitWebDriver`, the application and
+  `MiniBrowser` inherit `DISPLAY=:<n>`, `GDK_BACKEND=x11`, a private
+  `XDG_RUNTIME_DIR` (mode 0700), `LIBGL_ALWAYS_SOFTWARE=1` and
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1`; `WAYLAND_DISPLAY` and `WAYLAND_SOCKET`
+  are removed. The private runtime directory means GTK cannot find the
+  desktop's `wayland-0` socket by default either. The session bus stays
+  reachable: when `DBUS_SESSION_BUS_ADDRESS` was only implied by the old
+  runtime directory, it is set explicitly.
+- **One display per job.** Each native shard and the browser suite get their
+  own display; a lost-session retry gets a fresh one. Separate displays keep
+  the window-manager focus and stacking of one job away from the others. A
+  shared display was measured as well (below) and was no faster.
+- **Teardown.** The display of an attempt is stopped (openbox, then Xvfb;
+  SIGTERM, then SIGKILL after 5 s) as soon as the attempt ends, whether it
+  passed or failed, and its lock file and runtime directory are removed. On
+  SIGINT, SIGTERM or SIGHUP the runner stops the suite processes and their
+  drivers, waits for every display teardown and exits with 128 + the signal
+  number. An `exit` handler kills anything left. If the runner itself is
+  killed with SIGKILL, `setpriv --pdeathsig KILL` (util-linux) still stops
+  Xvfb and openbox at once; the suite processes and their drivers then fail
+  and exit on their own (the drivers took 20-60 s in the test), and the
+  empty `/tmp/acrn-e2e-display-*` directories of that run remain.
+
+The runner writes the display of every job to the job log
+(`# E2E display :90 (...)`) and the mode to the summary line.
+
+### Click fallbacks
+
+When WebDriver reports a control as not interactable, the suites re-find it
+and dispatch a DOM click so that a full run still passes. Each fallback
+prints `E2E click fallback: <reason> (<selector> "<text>")`, and the summary
+counts them per job in the `click-fallbacks` column, so a display that needs
+the fallback shows up instead of passing silently. In the measured runs on
+the private openbox displays all other clicks were real WebDriver clicks;
+the fallbacks (0 to 4 per job, 2 to 5 per run) hit controls that had
+just been re-rendered, mostly `Use a Different Board` right after a Bootstrap
+modal closed, and now and then `Import Board File`, the `Hypervisor` tab or
+the `Pre-launched VM` add button. Bare Xvfb and a shared display showed the same
+pattern. The WSLg desktop was not counted, because the counter was added with
+the private displays.
+
+### Choosing the display: measurements
+
+Measured on 2026-11-23 in WSL Ubuntu 24.04 (20 logical CPUs, 15 GiB,
+WebKitGTK 2.52.6, GTK 3.24.41) with the non-coverage `yarn build:e2e`
+binary. A probe started the native application through `tauri-driver` and a
+MiniBrowser session on each candidate, clicked the maximize button twice,
+clicked an input and a button with real WebDriver clicks, typed text, and took
+a WebDriver screenshot:
+
+| Candidate | Native window | Maximize / restore | Real clicks, typing | Screenshot | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Xvfb alone | 1366x768, focused | no-op (stays 1366x768) | ok | ok (42 ms) | no window manager |
+| Xvfb + openbox | 1366x768, focused | 1920x1080, back to 1366x768 | ok | ok (43 ms) | behaves like a desktop |
+| Xvfb + matchbox | forced to 1920x1080 | no-op (always full screen) | ok | ok (55 ms) | changes every window size |
+| Xvnc (TigerVNC) | 1366x768, focused | no-op | ok | ok (47 ms) | Xvfb plus a VNC server; no gain |
+| Weston headless (Wayland) | 1366x805, `document.hasFocus()` false | 1920x1048, back to 1366x805 | ok | ok (80 ms) | no focus; Ubuntu 22.04 ships weston 9, whose options differ from weston 13 |
+| Weston headless + Xwayland | not measured | | | | the probe did not detect the Xwayland display |
+| GTK Broadway | negative viewport size | not run | `element not interactable` | broken | not usable |
+
+Full `yarn test:e2e` runs on the same host (two native shards plus the browser
+suite, 93 tests, no retries in any run):
+
+| Display | Result | Runner wall time | Click fallbacks |
+| --- | --- | --- | --- |
+| WSLg desktop (`:0`), the last two runs before this change | 93/93, 93/93 | 264.9 s, 265.7 s | not counted then |
+| Private Xvfb per job, no window manager | 93/93 | 227.3 s | 2 |
+| Private Xvfb + openbox per job (default) | 93/93 in all 6 runs | 224.9 s, 224.7 s, 217.0 s, 220.7 s, 223.8 s, 222.9 s | 3, 2, 5, 2, 2, 3 |
+| One shared Xvfb + openbox for all jobs | 93/93 | 229.2 s | 3 |
+
+`yarn test:e2e:coverage` on the default private displays passed 93/93 twice
+(runner wall time 229.2 s and 227.3 s; 260.6 s and 254.6 s for the whole
+command including the instrumented build) with the E2E gate at 97.03% statements,
+95.56% branches, 97.92% functions and 97.06% lines, the same values as the
+earlier WSLg coverage run.
+
+During every private-display run a watcher sampled the desktop every 3-5 s: the
+`:0` window tree kept its 3 toplevel windows, no X client connected to `:0`,
+the number of connections to `wayland-0` stayed at its baseline of 1, and (in
+every run except the first openbox run, whose watcher did not check it) every
+`tauri-driver`, `WebKitWebDriver`, application and WebKit process had the
+private `DISPLAY` and no `WAYLAND_DISPLAY`. The screenshots taken by the
+suites show the rendered application.
+
+Xvfb plus openbox was chosen: it passes the full suites with real clicks and
+working screenshots, the window manager maps, focuses, maximizes and restores
+windows like a desktop, it was about 15% faster than WSLg here, both packages
+are small and available on Ubuntu 22.04 and 24.04, and nothing else is
+needed. Weston would add a Wayland code path without focus and with
+version-specific options; Broadway does not support WebDriver input. Earlier
+notes (2026-11-22) observed the Tauri toplevel on a bare Xvfb as an unmapped
+10x10 `InputOnly` window with failing clicks and 30-second screenshot
+timeouts. The probe above did not reproduce that, but with a window manager
+the suites no longer depend on it either way.
+
+### Windows
+
+The Windows suite (`tests/e2e/windows.e2e.js`) still opens the WebView2
+window on the desktop. Hiding it is not implemented, because no low-risk
+option was found:
+
+- WebView2 has no headless mode for an embedded webview, and the WebView2
+  options of msedgedriver (`additionalBrowserArguments`, `userDataFolder`,
+  and so on) do not hide the host window.
+- Making the window invisible or moving it off-screen needs a change in the
+  application, and the Windows suite deliberately tests the normal release
+  binary, not an `e2e` build. A hidden or occluded WebView2 also throttles
+  rendering, which affects clicks and screenshots.
+- A separate window station, desktop or logon session needs services or
+  credentials, which a test runner should not set up.
+
+Run the Windows suite in CI, in a virtual machine or in Windows Sandbox when
+the desktop must stay free.
+
+### Manual setup
+
+To run a suite file by hand without the runners, start a display the same
+way:
 
 ```bash
 Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
+DISPLAY=:99 openbox --sm-disable &
 export DISPLAY=:99
 unset WAYLAND_DISPLAY
 export GDK_BACKEND=x11
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
 export LIBGL_ALWAYS_SOFTWARE=1
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
 ```
-
-The software-rendering variables keep WebKitGTK stable when no GPU is
-available. Under Xvfb, unset `WAYLAND_DISPLAY` so clients do not try the
-Wayland path.
-
-A bare Xvfb has no window manager, so the Tauri window can be reported as an
-unmapped `InputOnly` 10x10 toplevel. Direct WebDriver clicks then fail with
-`element not interactable`, and screenshot requests can time out after 30
-seconds. None of the rendering variables changes that mapping; the suites
-re-find the element and fall back to a DOM click, so full runs pass, but
-failure screenshots under bare Xvfb are not reliable.
 
 Build the binaries first:
 
@@ -91,9 +238,10 @@ per suite file: each file runs in its own `node --test` process, in order, and
 only a file whose session was lost is run again.
 
 **Summary.** At the end the runner prints, and writes to
-`test-results/e2e/parallel/summary.json`, the test/pass/fail counts, attempts,
-start/end offsets and busy time of every job, the ten slowest tests, the
-retries, and any split problem. The plan is in `parallel/plan.json`; keep it
+`test-results/e2e/parallel/summary.json`, the display mode, the
+test/pass/fail counts, attempts, start/end offsets, busy time and click
+fallbacks of every job, the ten slowest tests, the retries, and any split
+problem. The plan is in `parallel/plan.json`; keep it
 together with the logs when reporting a failure, because the timing-balanced
 split can group tests differently from one run to the next.
 
@@ -170,6 +318,7 @@ bare Xvfb at N=2–5 failed at least one test per run and that
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
+| `E2E_DISPLAY` | Linux display: `openbox`, `xvfb` or `host` (see [Display environment](#display-environment)) | `openbox` |
 | `E2E_SHARDS` | Native shard count (1–8) | 2 on Linux, 1 on Windows |
 | `E2E_BALANCE` | `round-robin` ignores recorded timings | timing-balanced when timings exist |
 | `E2E_POLL_INTERVAL_MS` | Poll interval of the native and browser `waitUntil` helpers | 100 |

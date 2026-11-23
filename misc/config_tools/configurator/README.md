@@ -326,19 +326,20 @@ finishes; see
 
 ### Prerequisites
 
-- Linux: a graphical session (a desktop, WSLg, or Xvfb), the native binary
-  from `yarn build:e2e`, the web build in `dist/` (`yarn build:web`),
-  `tauri-driver`, and `WebKitWebDriver` from `webkit2gtk-driver`;
+- Linux: `Xvfb` and `openbox` for the private test display (no desktop
+  session is needed), the native binary from `yarn build:e2e`, the web build
+  in `dist/` (`yarn build:web`), `tauri-driver`, and `WebKitWebDriver` from
+  `webkit2gtk-driver`;
 - Windows 10/11 x64: the WebView2 Evergreen Runtime, the normal release
   binary from `yarn build` (the Windows suite does not use the test-only IPC
   hooks), the web build in `dist/`, `tauri-driver`, and an
   `msedgedriver.exe` whose version matches the installed WebView2 runtime;
 - `tauri-driver` installed with Cargo on both platforms.
 
-Install the Linux drivers with:
+Install the Linux drivers and the virtual display with:
 
 ```bash
-sudo apt install -y webkit2gtk-driver
+sudo apt-get install -y webkit2gtk-driver xvfb openbox
 cargo install tauri-driver --locked
 ```
 
@@ -352,36 +353,32 @@ the normal release binary.
 
 ### Display environment
 
-The browser suite and the Linux native suite need a real, non-headless display;
-a virtual framebuffer is sufficient. WSLg works with its normal environment
-(`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`).
+The browser suite and the Linux native suite need a real, non-headless
+display. On Linux, `yarn test:e2e`, `yarn test:e2e:coverage` and
+`yarn test:e2e:serial` start a private X virtual framebuffer (Xvfb) with the
+openbox window manager for every suite job and stop it when the job ends,
+also on failure and on Ctrl+C. Nothing appears on your desktop, and your
+mouse, keyboard and window focus cannot disturb the tests, so you can keep
+working while they run. No `DISPLAY` setup is needed; WSLg, a desktop session
+and a headless server or CI runner all behave the same.
 
-A bare Xvfb server has no window manager, so the Tauri toplevel can be
-reported as an unmapped `InputOnly` 10x10 window. In that state direct
-WebDriver clicks fail with `element not interactable` and screenshot requests
-can time out after 30 seconds. None of the WebKit rendering variables changes
-the window mapping: all four measured combinations still failed before the
-click fixes, so the variables alone are not a fix. The suites now re-find the
-element and dispatch a DOM click when WebDriver reports it as
-non-interactable, which is why full runs pass. Do not rely on failure
-screenshots while using a bare Xvfb display.
+If `Xvfb` or `openbox` is missing, the run stops at once and names the
+package to install (`sudo apt-get install -y xvfb openbox`).
 
-The measured Xvfb setup is:
+To watch the windows while debugging, run on your current display instead:
 
 ```bash
-Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
-export DISPLAY=:99
-unset WAYLAND_DISPLAY
-export GDK_BACKEND=x11
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
-export LIBGL_ALWAYS_SOFTWARE=1
-export WEBKIT_DISABLE_DMABUF_RENDERER=1
+E2E_DISPLAY=host yarn test:e2e
 ```
 
-`LIBGL_ALWAYS_SOFTWARE=1` removes the libEGL DRI3 warnings when no GPU is
-available. With the click and dialog fixes in place, this setup passed 90/90
-tests at `E2E_SHARDS=2` (287 s), `E2E_SHARDS=3` (twice, 215-225 s) and
-`E2E_SHARDS=4` (176 s).
+`E2E_DISPLAY=xvfb` uses a private Xvfb without a window manager (diagnosis
+only). The Windows suite always runs on the desktop; hiding the WebView2
+window was evaluated and is not supported. The design, the evaluated
+alternatives (bare Xvfb, matchbox, Xvnc, Weston, Broadway) and the
+measurements are in
+[`scripts/README.md`](scripts/README.md#display-environment). On the
+measurement host the private displays passed the full suites in 217-225 s,
+against about 265 s on the WSLg desktop.
 
 ### Parallelism and timeouts
 
@@ -391,8 +388,9 @@ ports, and artifact files. The tests are split by their recorded durations
 (longest first) so the shards finish together; without recorded durations they
 fall back to a round-robin split. The browser suite starts in the lane of the
 first native worker that finishes, so no more than `E2E_SHARDS` WebKit
-processes share the display. Only a worker whose WebDriver session was lost is
-retried, once; the other workers keep their results. The run fails unless
+processes run at once, each on its own private display. Only a worker whose
+WebDriver session was lost is retried, once; the other workers keep their
+results. The run fails unless
 every native test ran in exactly one shard. The runner ends with a per-job
 summary, the ten slowest tests, and the retries. On Windows the single
 WebView2 suite runs as one job, without timings, manifests or retries of other
@@ -437,6 +435,7 @@ The following environment variables override defaults:
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
+| `E2E_DISPLAY` | Linux display: `openbox` (private Xvfb + openbox per job), `xvfb` (private Xvfb, no window manager) or `host` (current `DISPLAY`/`WAYLAND_DISPLAY`) | `openbox` |
 | `E2E_SHARDS` | Native shard count (1-8) | 2 on Linux, fixed at 1 on Windows |
 | `E2E_BALANCE` | `round-robin` ignores the recorded test durations | timing-balanced when durations exist |
 | `E2E_POLL_INTERVAL_MS` | Poll interval of the native and browser `waitUntil` helpers | 100 |

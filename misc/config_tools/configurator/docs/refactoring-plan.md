@@ -406,11 +406,12 @@ Full build and end-to-end tests (final regression after refactoring):
 cd ~/acrn-hypervisor
 make configurator
 
-# End-to-end tests (WSLg display, tauri-driver + WebKitWebDriver)
+# End-to-end tests (tauri-driver + WebKitWebDriver, MiniBrowser). The runner
+# starts a private Xvfb + openbox display per job, so no window appears on
+# the desktop; E2E_DISPLAY=host runs on the current display instead.
 cd ~/acrn-hypervisor/misc/config_tools/configurator
-DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 \
-TAURI_DRIVER=$(command -v tauri-driver) WEBKIT_WEBDRIVER=/usr/bin/WebKitWebDriver \
-  node --test --test-timeout=1800000 tests/e2e/configurator.e2e.js
+yarn build:e2e && yarn build:web
+yarn test:e2e
 ```
 
 Baseline (measured at branch start): Vitest **8 test files / 36 tests passed**; `cargo test` **5 tests passed**.

@@ -19,12 +19,22 @@
  * - After the run the shard manifests must show that every registered native
  *   test ran in exactly one shard.
  *
- * On Windows only the WebView2 suite exists, so it runs as a single job.
+ * - On Linux every job attempt runs on its own private virtual display
+ *   (e2e-display.cjs: Xvfb plus openbox by default, E2E_DISPLAY=host for the
+ *   current desktop), which is torn down after the attempt and on signals.
+ *
+ * On Windows only the WebView2 suite exists, so it runs as a single job on
+ * the desktop.
  */
 const {spawn} = require('node:child_process')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const {pathToFileURL} = require('node:url')
+const {
+    checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
+    stopAllDisplays,
+} = require('./e2e-display.cjs')
 
 const packageRoot = path.resolve(__dirname, '..')
 const e2eDir = path.join(packageRoot, 'coverage', 'e2e')
@@ -54,6 +64,18 @@ const shardCount = platformWindows
 const SESSION_LOSS = /invalid session id|session deleted|no such session|session not created/i
 // Weight of a test the timings file knows by name but has no duration for.
 const DEFAULT_TEST_MS = 5000
+// Printed by the suites when a WebDriver click failed and was replaced by a
+// DOM click; counted per job in the summary.
+const CLICK_FALLBACK = /^.*E2E click fallback:.*$/gm
+
+let display
+try {
+    display = displayMode()
+    checkTools(display)
+} catch (error) {
+    console.error(error.message)
+    process.exit(1)
+}
 
 fs.rmSync(resultsDir, {recursive: true, force: true})
 fs.mkdirSync(resultsDir, {recursive: true})
@@ -181,20 +203,16 @@ function readJson(file) {
     }
 }
 
-function runOnce(job, attempt) {
+const runningChildren = new Set()
+
+function spawnJob(job, env, log) {
     return new Promise(resolve => {
-        const base = job.label.replace('#', '-')
-        const suffix = attempt > 1 ? `.retry-${attempt - 1}` : ''
-        const logPath = path.join(resultsDir, `${base}${suffix}.log`)
-        const resultsPath = path.join(resultsDir, `${base}${suffix}.results.json`)
-        const log = fs.createWriteStream(logPath)
         const reporterArgs = job.results
             ? [
                 '--test-reporter=tap', '--test-reporter-destination=stdout',
-                `--test-reporter=${reporter}`, `--test-reporter-destination=${resultsPath}`,
+                `--test-reporter=${reporter}`, `--test-reporter-destination=${job.resultsPath}`,
             ]
             : []
-        const started = elapsedSeconds()
         const child = spawn(process.execPath, [
             '--test',
             '--test-concurrency=1',
@@ -203,34 +221,73 @@ function runOnce(job, attempt) {
             job.file,
         ], {
             cwd: packageRoot,
-            env: job.env,
+            env,
             stdio: ['ignore', 'pipe', 'pipe'],
         })
+        runningChildren.add(child)
         let output = ''
         const collect = chunk => {
             output += chunk
             log.write(chunk)
         }
-        const finish = extra => {
-            const result = {
-                job, attempt, output, logPath, started, ended: elapsedSeconds(),
-                tests: job.results ? readJson(resultsPath)?.tests || null : null,
-                ...extra,
-            }
-            resolve(result)
-        }
         child.stdout.on('data', collect)
         child.stderr.on('data', collect)
         child.once('error', error => {
+            runningChildren.delete(child)
             output += `\n${error}`
-            log.end(`\nspawn error: ${error.stack || error}\n`)
-            finish({status: null})
+            log.write(`\nspawn error: ${error.stack || error}\n`)
+            resolve({output, status: null})
         })
         child.once('close', status => {
-            log.end()
-            finish({status})
+            runningChildren.delete(child)
+            resolve({output, status})
         })
     })
+}
+
+async function runOnce(job, attempt) {
+    const base = job.label.replace('#', '-')
+    const suffix = attempt > 1 ? `.retry-${attempt - 1}` : ''
+    const logPath = path.join(resultsDir, `${base}${suffix}.log`)
+    const resultsPath = path.join(resultsDir, `${base}${suffix}.results.json`)
+    const log = fs.createWriteStream(logPath)
+    const started = elapsedSeconds()
+    let outcome
+    let session = null
+    try {
+        if (!interrupted) {
+            session = await startDisplay({
+                mode: display,
+                env: job.env,
+                logPath: path.join(resultsDir, `${base}${suffix}.display.log`),
+            })
+            if (session.mode !== 'host') {
+                log.write(`# E2E display ${session.display} (${describeMode(session.mode)})\n`)
+            }
+        }
+        // After a signal no new suite process may start: the signal handler
+        // only stops the processes and displays that exist when it runs.
+        if (interrupted) {
+            outcome = {output: 'E2E run interrupted; this job was not started.\n', status: null}
+            log.write(outcome.output)
+        } else {
+            outcome = await spawnJob({...job, resultsPath}, session.env, log)
+        }
+    } catch (error) {
+        outcome = {output: `E2E display error: ${error.message}\n`, status: null}
+        log.write(outcome.output)
+    } finally {
+        if (session) {
+            await session.stop()
+        }
+        await new Promise(resolve => log.end(resolve))
+    }
+    return {
+        job, attempt, output: outcome.output, status: outcome.status, logPath, started,
+        ended: elapsedSeconds(),
+        tests: job.results ? readJson(resultsPath)?.tests || null : null,
+        clickFallbacks: (outcome.output.match(CLICK_FALLBACK) || []).length,
+    }
 }
 
 function counts(output) {
@@ -360,18 +417,21 @@ function printSummary(results, wall, problems) {
             start: firstStart,
             end: result.ended,
             busy: result.attempts.reduce((sum, item) => sum + item.ended - item.started, 0),
+            clickFallbacks: result.attempts.reduce((sum, item) => sum + item.clickFallbacks, 0),
         }
     })
     console.log('')
     console.log(`E2E summary: wall ${seconds(wall)}, ${shardCount} native shard(s), ` +
+        `${describeMode(display)}, ` +
         `${plan ? 'timing-balanced' : 'round-robin'} split` +
         (plan ? ` (expected lane load ${plan.expectedLoadMs.map(ms => seconds(ms / 1000)).join(' / ')})` : ''))
-    console.log('  job          tests  pass  fail  tries    start      end     busy')
+    console.log('  job          tests  pass  fail  tries    start      end     busy  click-fallbacks')
     for (const row of rows) {
         console.log(`  ${row.label.padEnd(11)} ${String(row.tests).padStart(6)} ` +
             `${String(row.pass).padStart(5)} ${String(row.fail).padStart(5)} ` +
             `${String(row.attempts).padStart(6)} ${seconds(row.start).padStart(8)} ` +
-            `${seconds(row.end).padStart(8)} ${seconds(row.busy).padStart(8)}`)
+            `${seconds(row.end).padStart(8)} ${seconds(row.busy).padStart(8)} ` +
+            `${String(row.clickFallbacks).padStart(16)}`)
     }
     const slowest = results
         .flatMap(result => (result.tests || [])
@@ -396,6 +456,7 @@ function printSummary(results, wall, problems) {
     fs.writeFileSync(path.join(resultsDir, 'summary.json'), JSON.stringify({
         wallSeconds: Number(wall.toFixed(1)),
         shards: shardCount,
+        display,
         split: plan ? 'timing-balanced' : 'round-robin',
         expectedLoadMs: plan?.expectedLoadMs || null,
         jobs: rows,
@@ -414,6 +475,11 @@ async function main() {
         : Promise.resolve(null)
     const nativeResults = await Promise.all(nativeRuns)
     const browserResult = await browserRun
+    if (interrupted) {
+        // The signal handler reports the interruption and sets the exit
+        // status; an interrupted run neither updates timings nor summarizes.
+        return
+    }
     const wall = elapsedSeconds()
     const results = browserResult ? [...nativeResults, browserResult] : nativeResults
 
@@ -444,6 +510,39 @@ async function main() {
     }
     console.log(`All ${results.length} E2E workers passed.`)
 }
+
+let interrupted = false
+
+async function interrupt(signal) {
+    if (interrupted) {
+        return
+    }
+    interrupted = true
+    console.error(`E2E run interrupted by ${signal}; stopping the jobs and their displays.`)
+    const children = [...runningChildren]
+    for (const child of children) {
+        signalTree(child.pid, 'SIGTERM')
+    }
+    await Promise.race([
+        Promise.all(children.map(child => new Promise(resolve => child.once('close', resolve)))),
+        new Promise(resolve => setTimeout(resolve, 5000)),
+    ])
+    for (const child of children) {
+        signalTree(child.pid, 'SIGKILL')
+    }
+    await stopAllDisplays()
+    process.exit(128 + os.constants.signals[signal])
+}
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => {
+        interrupt(signal).catch(error => {
+            console.error(error)
+            process.exit(1)
+        })
+    })
+}
+process.on('exit', killAllDisplaysNow)
 
 main().catch(error => {
     console.error(error)

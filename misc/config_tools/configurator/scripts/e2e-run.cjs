@@ -10,8 +10,17 @@
  * lost is retried. `--test-concurrency=1` already ran the files serially, so
  * the order and isolation are unchanged. Options are passed to every process
  * and must use the `--name=value` form.
+ *
+ * On Linux every attempt runs on its own private virtual display, as in
+ * e2e-parallel.cjs (E2E_DISPLAY, see e2e-display.cjs); other platforms use
+ * the desktop.
  */
-const {spawnSync} = require('node:child_process')
+const {spawn} = require('node:child_process')
+const os = require('node:os')
+const {
+  checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
+  stopAllDisplays,
+} = require('./e2e-display.cjs')
 
 const attempts = 2
 const args = process.argv.slice(2)
@@ -19,17 +28,70 @@ const SESSION_LOSS = /invalid session id|session deleted|no such session|session
 const options = args.filter(arg => arg.startsWith('-'))
 const files = args.filter(arg => !arg.startsWith('-'))
 
-function runFile(file) {
+let display
+try {
+  display = displayMode()
+  checkTools(display)
+} catch (error) {
+  console.error(error.message)
+  process.exit(1)
+}
+
+let running = null
+
+function runNode(fileArgs, env) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, fileArgs, {
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    running = child
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', chunk => {
+      stdout += chunk
+      process.stdout.write(chunk)
+    })
+    child.stderr.on('data', chunk => {
+      stderr += chunk
+      process.stderr.write(chunk)
+    })
+    child.once('error', error => {
+      running = null
+      resolve({status: null, stdout, stderr: `${stderr}\n${error}`})
+    })
+    child.once('close', status => {
+      running = null
+      resolve({status, stdout, stderr})
+    })
+  })
+}
+
+// Set by the signal handler: the exit status of an interrupted run.
+let interruptedStatus = null
+
+async function runFile(file) {
   const fileArgs = file === undefined ? options : [...options, file]
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     console.log(`E2E attempt ${attempt}/${attempts}: node ${fileArgs.join(' ')}`)
-    const result = spawnSync(process.execPath, fileArgs, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    process.stdout.write(result.stdout || '')
-    process.stderr.write(result.stderr || '')
-    const output = `${result.stdout || ''}\n${result.stderr || ''}`
+    const session = await startDisplay({mode: display})
+    let result
+    try {
+      // After a signal no new suite process may start.
+      if (interruptedStatus !== null) {
+        return interruptedStatus
+      }
+      if (session.mode !== 'host') {
+        console.log(`E2E display ${session.display} (${describeMode(session.mode)})`)
+      }
+      result = await runNode(fileArgs, session.env)
+    } finally {
+      await session.stop()
+    }
+    if (interruptedStatus !== null) {
+      return interruptedStatus
+    }
+    const output = `${result.stdout}\n${result.stderr}`
     const failedTests = /# fail [1-9]\d*/.test(output) || /^not ok \d/m.test(output)
     if (result.status === 0 && !failedTests) {
       return 0
@@ -45,13 +107,43 @@ function runFile(file) {
   return 1
 }
 
-let status = 0
-for (const file of files.length > 0 ? files : [undefined]) {
-  // As in a single serial node --test run, a failing file does not stop the
-  // remaining files; the exit status still reports it.
-  const fileStatus = runFile(file)
-  if (fileStatus !== 0) {
-    status = fileStatus
-  }
+// On a signal, stop the running suite (and the drivers it started) and let
+// main() finish: runFile() stops the display and starts nothing new.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    if (interruptedStatus !== null) {
+      return
+    }
+    interruptedStatus = 128 + os.constants.signals[signal]
+    console.error(`E2E run interrupted by ${signal}; stopping the suite and its display.`)
+    const child = running
+    if (child) {
+      signalTree(child.pid, 'SIGTERM')
+      const timer = setTimeout(() => signalTree(child.pid, 'SIGKILL'), 5000)
+      child.once('close', () => clearTimeout(timer))
+    }
+  })
 }
-process.exit(status)
+process.on('exit', killAllDisplaysNow)
+
+async function main() {
+  let status = 0
+  for (const file of files.length > 0 ? files : [undefined]) {
+    // As in a single serial node --test run, a failing file does not stop
+    // the remaining files; the exit status still reports it.
+    const fileStatus = await runFile(file)
+    if (interruptedStatus !== null) {
+      await stopAllDisplays()
+      return interruptedStatus
+    }
+    if (fileStatus !== 0) {
+      status = fileStatus
+    }
+  }
+  return status
+}
+
+main().then(status => process.exit(status), error => {
+  console.error(error)
+  process.exit(1)
+})

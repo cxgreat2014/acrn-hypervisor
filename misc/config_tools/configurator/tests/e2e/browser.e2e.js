@@ -62,13 +62,15 @@ async function clickElement(driver, element, {selector, text, root} = {}) {
     try {
         await driver.click(element)
     } catch (error) {
-        if (!/not interactable|click intercepted|element is not attached|stale element/.test(error.message)) {
+        const reason = /not interactable|click intercepted|element is not attached|stale element/.exec(error.message)
+        if (!reason) {
             throw error
         }
         // Bootstrap animations and concurrent re-renders can move or cover a
         // real control between measuring and clicking. Re-find the control by
         // selector/text and dispatch its click handler directly instead of
-        // retrying a stale element reference.
+        // retrying a stale element reference. The runner counts these lines.
+        console.log(`E2E click fallback: ${reason[0]} (${selector || 'element'}${text ? ` "${text}"` : ''})`)
         await new Promise(resolve => setTimeout(resolve, 250))
         // executeScript args need WebDriver element references, not the bare ID
         // strings returned by the element lookup commands.
@@ -411,9 +413,11 @@ async function clickWidgetAddByTitle(driver, title, {until, timeout = 30000, mes
                 await driver.executeScript(domClick, [selector])
             }
         } catch (error) {
-            if (!/not interactable|click intercepted|element is not attached|stale element/.test(error.message)) {
+            const reason = /not interactable|click intercepted|element is not attached|stale element/.exec(error.message)
+            if (!reason) {
                 throw error
             }
+            console.log(`E2E click fallback: ${reason[0]} (${selector})`)
             lastError = error
             await driver.executeScript(domClick, [selector]).catch(domError => {
                 lastError = domError
