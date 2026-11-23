@@ -290,6 +290,9 @@ cargo fmt --check --manifest-path src-tauri/Cargo.toml
 - `test` runs all JavaScript unit tests and rendered Vue component tests.
 - `test:component` runs only the rendered component suite.
 - `engine/python/tests` covers all nine engine operations and golden artifacts.
+  The native E2E suite also saves `generic_board/shared` and
+  `generic_board/hybrid` through the UI and compares the written files with
+  the same goldens (see `engine/python/tests/golden/README.md`).
 - `tests/python` covers third-party download and archive handling; it is a
   separate suite from the engine tests.
 - The Rust tests cover native history, file replacement, and Board path logic.

@@ -125,6 +125,32 @@ rm -rf "$VENV"
 `../golden_cases.py`, so the reference and current engines share discovery
 and pipeline code.
 
+## Application Save-Path Check
+
+The native E2E suite (`tests/e2e/configurator.e2e.js`, tests named
+"imports generic_board/<case>.xml and saves the golden artifacts") uses the
+`generic_board/shared` and `generic_board/hybrid` directories. Each test starts
+from an empty working folder, imports the Board and the Scenario through the
+UI, saves with "Save Scenario and Launch Scripts", and compares the written
+files with this directory:
+
+- `config_summary.rst` and every `launch_*.sh` must be byte-identical, and the
+  set of launch script names must match `launch/` exactly.
+- `scenario.xml` is compared semantically, not byte for byte. The expected file
+  is the engine's `populateDefaultValues` output for the raw sample, which
+  keeps the sample's formatting, appends populated defaults at the end of each
+  parent, and keeps empty elements such as `<IVSHMEM />`. The application
+  writes the XML from its JSON document with `convertScenarioToXML`: an XML
+  declaration, two-space indentation, JSON key order, and no empty elements.
+  Both files are parsed, comments and whitespace-only text are ignored, empty
+  elements are dropped, and children are sorted by element name with a stable
+  sort, so repeated elements (`vm`, `vuart_connection`, `endpoint`, `pcpu`,
+  ...) keep their order. Every remaining element name, attribute, and text
+  value must match.
+
+A golden update for these two cases therefore also changes what the E2E check
+expects; run `yarn test:e2e` after `UPDATE_GOLDEN=1`.
+
 ## Update Workflow
 
 Comparison is the default. Expected files change only through an explicit,

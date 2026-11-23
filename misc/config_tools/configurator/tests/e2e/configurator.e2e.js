@@ -442,6 +442,92 @@ async function readBundledXML(filePath) {
     return contents
 }
 
+const goldenArtifactRoot = path.join(packageRoot, 'engine', 'python', 'tests', 'golden', 'artifacts')
+
+// Reduce a parsed XML tree to the information both Scenario writers preserve.
+// - Empty elements (no attributes, no text, and no remaining children) are
+//   dropped: the engine keeps an empty <IVSHMEM/> or <input/>, while the
+//   application's JSON document stores it as null and its serializer omits it.
+// - Children are ordered by element name with a stable sort, so siblings with
+//   the same name (vm, vuart_connection, endpoint, pcpu, ...) keep their
+//   relative document order. The engine appends populated defaults at the end
+//   of each parent, while the application writes them in its JSON key order;
+//   the order of differently named siblings is not significant to the engine.
+function normalizeXMLTree(element) {
+    const children = element.children
+        .map(normalizeXMLTree)
+        .filter(child => child !== null)
+        .sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
+    if (children.length === 0 && element.attributes.length === 0 && element.text === '') {
+        return null
+    }
+    return {...element, children}
+}
+
+// Parse XML with the WebView's own DOMParser and reduce it to a canonical tree:
+// element names, attributes sorted by name, trimmed text, and child elements in
+// document order. Comments, processing instructions, the XML declaration, and
+// whitespace-only formatting are dropped. normalizeXMLTree then applies the
+// Scenario-specific equivalences.
+async function canonicalXML(driver, xml, label) {
+    const result = await driver.executeScript(`
+        const parsed = new DOMParser().parseFromString(arguments[0], 'application/xml');
+        const parserError = parsed.getElementsByTagName('parsererror')[0];
+        if (parserError) return {error: parserError.textContent};
+        const canonical = element => ({
+            name: element.tagName,
+            attributes: Array.from(element.attributes)
+                .map(attribute => [attribute.name, attribute.value])
+                .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0),
+            text: Array.from(element.childNodes)
+                .filter(node => node.nodeType === Node.TEXT_NODE ||
+                    node.nodeType === Node.CDATA_SECTION_NODE)
+                .map(node => node.nodeValue).join('').trim(),
+            children: Array.from(element.children).map(canonical)
+        });
+        return {tree: canonical(parsed.documentElement)};
+    `, [xml])
+    assert.equal(result.error, undefined, `${label} is not well-formed XML: ${result.error}`)
+    return normalizeXMLTree(result.tree)
+}
+
+// Return a readable description of the first difference between two canonical
+// XML trees, or null when they are equal.
+function firstXMLDifference(expected, actual, at = '') {
+    const here = `${at}/${expected.name}`
+    if (expected.name !== actual.name) {
+        return `${at}: expected element <${expected.name}>, found <${actual.name}>`
+    }
+    if (JSON.stringify(expected.attributes) !== JSON.stringify(actual.attributes)) {
+        return `${here}: expected attributes ${JSON.stringify(expected.attributes)}, ` +
+            `found ${JSON.stringify(actual.attributes)}`
+    }
+    if (expected.text !== actual.text) {
+        return `${here}: expected text ${JSON.stringify(expected.text)}, found ${JSON.stringify(actual.text)}`
+    }
+    const count = Math.max(expected.children.length, actual.children.length)
+    for (let index = 0; index < count; index++) {
+        const expectedChild = expected.children[index]
+        const actualChild = actual.children[index]
+        if (!expectedChild || !actualChild) {
+            return `${here}: expected ${expected.children.length} child elements ` +
+                `(${expected.children.map(child => child.name).join(', ')}), found ` +
+                `${actual.children.length} (${actual.children.map(child => child.name).join(', ')})`
+        }
+        const difference = firstXMLDifference(expectedChild, actualChild, `${here}[${index}]`)
+        if (difference) return difference
+    }
+    return null
+}
+
+async function launchScriptNames(directory) {
+    const files = await fs.readdir(directory).catch(error => {
+        if (error.code === 'ENOENT') return []
+        throw error
+    })
+    return files.filter(file => /^launch.*\.sh$/.test(file)).sort()
+}
+
 let stagedWorkingFolder = null
 
 async function stageFixture(temporaryRoot, historyDirectory, fixture, transformScenario = text => text) {
@@ -2837,6 +2923,116 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 }
                 await driver.screenshot(path.join(artifacts, `${artifactBase}-regression.png`)).catch(() => {})
                 throw error
+            }
+        })
+    }
+
+    // Drive the real save path from an empty working folder: import the Board
+    // and the Scenario through the UI, save, and compare the written artifacts
+    // with the engine golden files. config_summary.rst and launch_*.sh must be
+    // byte-identical. scenario.xml is compared semantically because the golden
+    // file is the engine's populateDefaultValues output, which keeps the raw
+    // sample's formatting, appends defaults at the end of each parent, and
+    // keeps empty elements, while the application rebuilds the XML from its
+    // JSON document with its own serializer (convertScenarioToXML): XML
+    // declaration, two-space indentation, JSON key order, and no empty
+    // elements. See normalizeXMLTree for the equivalences applied.
+    for (const goldenCase of ['shared', 'hybrid']) {
+        test(`imports generic_board/${goldenCase}.xml and saves the golden artifacts`, async () => {
+            const fixture = bundledFixtures.find(item =>
+                item.board === 'generic_board' && item.scenario === goldenCase)
+            assert.ok(fixture, `The generic_board/${goldenCase}.xml fixture is missing`)
+            const goldenDirectory = path.join(goldenArtifactRoot, 'generic_board', goldenCase)
+            const folder = path.join(temporaryRoot, `golden-${goldenCase}`)
+            await fs.rm(folder, {recursive: true, force: true})
+            await fs.mkdir(folder, {recursive: true})
+            await resetHistory(driver)
+            await backToWelcome(driver)
+            await mockNativeDialogs(driver, {open: folder, confirm: true})
+            try {
+                const form = await welcomeForm(driver, 'Start a new configuration')
+                await clickByTextWithin(driver, form, 'a', 'Browse for folder')
+                const input = await driver.findElementWithin(form, 'input[type="text"]')
+                await waitUntil(async () =>
+                    await driver.property(input, 'value') === folder + path.sep, {
+                    message: 'the browsed golden working folder to be selected'
+                })
+                await clickByTextWithin(driver, form, 'button', 'Use this Folder')
+                await waitUntil(async () =>
+                    (await driver.bodyText()).includes('No board information has been imported yet.'), {
+                    timeout: 60000,
+                    message: 'the new configuration route'
+                })
+
+                await setDialogResponses(driver, {open: fixture.boardPath, confirm: true})
+                const browsedBoardSelected = async () => driver.executeScript(`
+                    return Array.from(document.querySelectorAll('select.form-select'))
+                        .some(select => select.value === arguments[0]);
+                `, [fixture.boardPath])
+                await waitUntil(async () => {
+                    if (await browsedBoardSelected()) {
+                        return true
+                    }
+                    await clickByText(driver, 'a', 'Browse for file')
+                    return waitUntil(browsedBoardSelected, {
+                        timeout: 5000,
+                        message: 'the browsed Board to be selected'
+                    }).then(() => true).catch(() => false)
+                }, {timeout: 30000, message: 'the browsed Board to be selected'})
+                await clickByText(driver, 'button', 'Import Board File')
+                await waitUntil(async () => (await driver.bodyText())
+                    .includes(`Current Board: ${folder}${path.sep}generic_board.board.xml`), {
+                    timeout: 60000,
+                    message: 'the generic_board Board to import'
+                })
+
+                await setDialogResponses(driver, {open: fixture.scenarioPath, confirm: true})
+                await clickByText(driver, 'a', 'Browse for scenario file')
+                await waitUntil(async () => await driver.executeScript(`
+                    return Array.from(document.querySelectorAll('select.form-select'))
+                        .some(select => select.value === arguments[0]);
+                `, [fixture.scenarioPath]), {message: 'the browsed Scenario to be selected'})
+                await clickByText(driver, 'button', 'Import Scenario')
+                const alerts = await waitUntil(async () => {
+                    const current = await driver.executeScript('return window.__e2eAlerts')
+                    return current.some(message => message.includes(fixture.scenarioPath)) && current
+                }, {timeout: 60000, message: 'the Scenario import success alert'})
+                assert.ok(alerts.some(message =>
+                    message === `Scenario ${fixture.scenarioPath} loaded success!`), JSON.stringify(alerts))
+
+                const result = await saveScenario(driver)
+                assert.equal(result.alert, undefined, `The golden Scenario was rejected: ${result.alert}`)
+                assert.ok(result.body?.includes('All files successfully saved'), JSON.stringify(result))
+                await closeVisibleModal(driver)
+
+                assert.ok((await fs.readFile(path.join(folder, 'config_summary.rst')))
+                    .equals(await fs.readFile(path.join(goldenDirectory, 'config_summary.rst'))),
+                'config_summary.rst differs from the golden file')
+                const expectedLaunchScripts = await launchScriptNames(path.join(goldenDirectory, 'launch'))
+                assert.ok(expectedLaunchScripts.length > 0, 'The golden case has no launch scripts')
+                assert.deepEqual(await launchScriptNames(folder), expectedLaunchScripts)
+                for (const script of expectedLaunchScripts) {
+                    assert.ok((await fs.readFile(path.join(folder, script)))
+                        .equals(await fs.readFile(path.join(goldenDirectory, 'launch', script))),
+                    `${script} differs from the golden file`)
+                }
+
+                const expectedScenario = await canonicalXML(driver,
+                    await fs.readFile(path.join(goldenDirectory, 'scenario.xml'), 'utf8'),
+                    'The golden scenario.xml')
+                const actualScenario = await canonicalXML(driver,
+                    await fs.readFile(path.join(folder, 'scenario.xml'), 'utf8'),
+                    'The saved scenario.xml')
+                assert.equal(firstXMLDifference(expectedScenario, actualScenario), null,
+                    'The saved scenario.xml differs semantically from the golden file')
+            } catch (error) {
+                preserveTemporaryRoot = true
+                await driver.screenshot(path.join(artifacts, `golden-${goldenCase}-regression.png`))
+                    .catch(() => {})
+                console.error(`Golden save diagnostics: ${JSON.stringify(await diagnosticMessages(driver))}`)
+                throw error
+            } finally {
+                await restoreNativeDialogs(driver)
             }
         })
     }
