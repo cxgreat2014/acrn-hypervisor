@@ -693,28 +693,64 @@ async function resetHistory(driver) {
 
 // Simulate the damaged-config.json state: history reads keep working from the
 // in-memory config, but every write is rejected the same way save_config does.
+// Tauri defines window.__TAURI_INTERNALS__.invoke as a read-only property, so
+// the failure is injected at the IPC transport (window.fetch), like the dialog
+// mock. add_history still reaches the backend, which records the path in its
+// in-memory history exactly as record_history does before save_config fails,
+// and the page then receives the backend's ConfigWriteDisabled error.
 async function disableHistoryWrites(driver) {
     await driver.executeScript(`
-        if (!window.__e2eOriginalInvoke) {
-            window.__e2eOriginalInvoke = window.__TAURI_INTERNALS__.invoke;
-        }
         window.__e2eHistoryWriteAttempts = 0;
-        window.__TAURI_INTERNALS__.invoke = (command, args, options) => {
-            if (command === 'add_history') {
+        window.__e2eHistoryDiagnosticsStart = (window.__e2eDiagnostics || []).length;
+        window.__e2eHistoryWritesDisabled = true;
+        // A wrapper left in an older transport chain only forwards while the
+        // flag is off, so wrap the current transport unless it is ours.
+        if (!window.__e2eHistoryFetch || window.fetch !== window.__e2eHistoryFetch) {
+            const transport = window.fetch;
+            window.__e2eHistoryTransport = transport;
+            window.__e2eHistoryFetch = async (input, init) => {
+                const url = typeof input === 'string' ? input : input.url;
+                const command = url.startsWith('ipc://localhost/')
+                    ? decodeURIComponent(url.slice('ipc://localhost/'.length)) : '';
+                if (!window.__e2eHistoryWritesDisabled || command !== 'add_history') {
+                    return transport(input, init);
+                }
                 window.__e2eHistoryWriteAttempts += 1;
-                return Promise.reject('Config writes are disabled to preserve the existing config file.');
-            }
-            return window.__e2eOriginalInvoke(command, args, options);
-        };
+                await transport(input, init);
+                return new Response(JSON.stringify({
+                    code: 'config_write_disabled',
+                    message: 'Config writes are disabled to preserve the existing config file.'
+                }), {
+                    status: 400,
+                    headers: {'Content-Type': 'application/json', 'Tauri-Response': 'error'}
+                });
+            };
+            window.fetch = window.__e2eHistoryFetch;
+        }
     `)
 }
 
 async function enableHistoryWrites(driver) {
     await driver.executeScript(`
-        if (window.__e2eOriginalInvoke) {
-            window.__TAURI_INTERNALS__.invoke = window.__e2eOriginalInvoke;
-            delete window.__e2eOriginalInvoke;
+        window.__e2eHistoryWritesDisabled = false;
+        if (window.__e2eHistoryFetch && window.fetch === window.__e2eHistoryFetch) {
+            window.fetch = window.__e2eHistoryTransport;
+            delete window.__e2eHistoryFetch;
+            delete window.__e2eHistoryTransport;
         }
+    `)
+}
+
+// Return how many add_history calls the simulated damaged config rejected and
+// the history warnings the page logged for them.
+async function rejectedHistoryWrites(driver) {
+    return driver.executeScript(`
+        return {
+            attempts: window.__e2eHistoryWriteAttempts || 0,
+            warnings: (window.__e2eDiagnostics || [])
+                .slice(window.__e2eHistoryDiagnosticsStart || 0).filter(message =>
+                message.includes('Config writes are disabled to preserve the existing config file.'))
+        };
     `)
 }
 
@@ -3916,6 +3952,14 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             })
             assert.ok((await driver.bodyText()).includes('Current scenario: scenario.xml'),
                 'the Scenario must auto-load even when the history file cannot be written')
+            // Both auto-loads tried to record their file and were refused.
+            const rejected = await waitUntil(async () => {
+                const current = await rejectedHistoryWrites(driver)
+                return ['Board path could not be saved to history',
+                    'Scenario path could not be saved to history'].every(prefix =>
+                    current.warnings.some(message => message.includes(prefix))) && current
+            }, {message: 'the Board and Scenario history warnings'})
+            assert.ok(rejected.attempts >= 2, JSON.stringify(rejected))
         } finally {
             await enableHistoryWrites(driver)
             await restoreNativeDialogs(driver)
@@ -3957,6 +4001,10 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             `, [replacementBoard.boardPath]), {
                 message: 'the browsed Board to stay selectable when history writes fail'
             })
+            const rejected = await rejectedHistoryWrites(driver)
+            assert.ok(rejected.attempts >= 1, JSON.stringify(rejected))
+            assert.ok(rejected.warnings.some(message =>
+                message.includes('Board path could not be saved to history')), JSON.stringify(rejected))
         } finally {
             await enableHistoryWrites(driver)
             await restoreNativeDialogs(driver)
