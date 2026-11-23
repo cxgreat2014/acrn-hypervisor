@@ -6,8 +6,7 @@
   Tauri 2 Rust backend)
 - Status: P0–P6 and the single-application modularization implemented; the
   optional P5 performance work is not implemented. The combined Vitest + E2E
-  coverage gate passes; the stricter standalone E2E gate remains below 95% for
-  the reasons recorded in section 8 (2026-11-21)
+  coverage gate and, since 2026-11-23, the standalone E2E gate pass (section 8)
 
 This document records the design, completed implementation phases, and remaining
 work. Current development instructions live in [architecture.md](./architecture.md),
@@ -26,7 +25,7 @@ explain the refactor; they are not current usage instructions.
 | P4 Rust modularization | Core implemented | Managed `AppState`, modules, and locks are in place; errors remain `String`, without thiserror or `{code, message}` |
 | P5 performance and experience | Not implemented | No Worker/CSP spike, cancellation, queue/cache, naive-ui consolidation, or undo/redo |
 | Architecture and protocol docs | Implemented | Current docs describe the single app root, direct services, synchronous DTOs, actual commands, and remaining integration limitations |
-| P6 native E2E and coverage | Implemented with a recorded deviation | 71 native + 3 browser E2E tests pass and the combined Vitest + E2E coverage gate passes (99.69/97.93/99.30/99.68); standalone E2E coverage is 94.78/85.91/97.55/94.65 and the unchanged 95% gate therefore fails |
+| P6 native E2E and coverage | Implemented | 83 native + 12 browser E2E tests pass; standalone E2E coverage is 97.52/96.30/98.08/97.56 and combined Vitest + E2E coverage 99.44/97.37/99.20/99.43, both above the unchanged 95% gates (2026-11-23, section 8) |
 
 ## 1. Historical Pre-P0 Diagnosis (Completed History)
 
@@ -523,6 +522,33 @@ The installed parent wheel used by the Python engine tests was force-reinstalled
 from the current source before that run. `git status` still shows the migrated
 `src/`, `tests/`, and `scripts/` trees as untracked; nothing was committed or
 pushed.
+
+### Coverage and Benchmark (2026-11-23)
+
+`yarn test:coverage` on the private Xvfb + openbox displays (WSL Ubuntu 24.04)
+passed: Vitest 40 files / 325 tests, E2E 95/95 (83 native in two shards + 12
+browser) with no retries. The standalone E2E gate (`node scripts/e2e-coverage.cjs
+check`) reported statements 97.52%, branches 96.30% (886/920), functions
+98.08%, and lines 97.56%; the combined gate (`node scripts/coverage.cjs check`)
+reported 99.44 / 97.37 / 99.20 / 99.43. Before this round the standalone gate
+was at 97.03 / 95.56 / 97.92 / 97.06 (884/925 branches). The gain comes from:
+
+- the native save-path golden check for `generic_board` shared and hybrid;
+- history-write failure tests that now inject the failure at the IPC
+  transport, because Tauri defines `window.__TAURI_INTERNALS__.invoke` as
+  read-only and the former override never took effect;
+- a plain-string Tauri rejection and a bare `~` working folder;
+- deleting `WebMockFs.parentPath()`, which had no caller since the workspace
+  confinement change.
+
+No file was excluded, no ignore comment added, and no threshold changed. The
+source-map remap still drops `src/App.vue` from the E2E map (recorded in
+`coverage/e2e/dropped.json` and covered by Vitest in the combined gate).
+
+The idle-host E2E benchmark with non-instrumented builds is recorded in
+[`scripts/README.md`](../scripts/README.md#idle-host-benchmark): two default
+runs took 226.0 s and 223.2 s, three shards 157.5 s, and four shards 125.9 s,
+all 95/95.
 
 ---
 

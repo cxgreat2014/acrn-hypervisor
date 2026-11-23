@@ -277,9 +277,36 @@ The default is **2** native shards on Linux and 1 on Windows; `E2E_SHARDS`
   host.
 
 Raise `E2E_SHARDS` to 3 or 4 on a host where repeated runs at that count have
-been clean. The definitive benchmark on an idle host is still to be measured;
-as a first data point, two back-to-back default runs on the same host with no
-other jobs passed 90/90 in 268.4 s and 266.8 s (runner wall time).
+been clean. The idle-host benchmark below passed once at N=3 and once at N=4;
+that is a data point for such a host, not yet enough runs to change the
+default.
+
+### Idle-host benchmark
+
+Measured on 2026-11-23 in WSL Ubuntu 24.04 (20 logical CPUs, 15 GiB) on the
+default private Xvfb + openbox displays, with nothing else of the workflow
+running (1-minute load average 1.1 before the first run). The binary and
+`dist/` came from `yarn build:e2e && yarn build:web` without `VITE_COVERAGE`.
+The four `yarn test:e2e` runs were taken back to back; each passed all 95
+tests (83 native + 12 browser) with no retries. Runner wall time is the
+`E2E summary` line, yarn wall time the whole command:
+
+| Shards | Result | Runner wall | yarn wall | Per test | Click fallbacks |
+| --- | --- | --- | --- | --- | --- |
+| 2 (default) | 95/95 | 226.0 s | 226.1 s | 2.38 s | 5 |
+| 2 (default) | 95/95 | 223.2 s | 223.4 s | 2.35 s | 4 |
+| 3 | 95/95 | 157.5 s | 157.7 s | 1.66 s | 2 |
+| 4 | 95/95 | 125.9 s | 126.0 s | 1.33 s | 5 |
+
+Per test is runner wall time divided by the 95 tests. For comparison, the
+WSLg baseline at N=2 took 280.8 s for 90 tests (3.12 s per test), and the six
+earlier default runs on the private displays took 217.0-224.9 s for 93 tests
+(mean 222.3 s, 2.39 s per test). Two default shards are therefore about 24%
+faster per test than the WSLg baseline, and three and four shards cut the
+whole run to 56% and 45% of the baseline wall time. In the four-shard run the
+lanes ended between 119.4 s and 125.9 s (the browser suite started at
+87.2 s in the first free lane), so the balanced split kept the lanes within
+about 7 s of each other.
 
 ### Measurements
 
