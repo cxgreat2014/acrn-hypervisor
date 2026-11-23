@@ -14,6 +14,15 @@ scenario_structure_xml_schema_path = schema_dir / "scenario_structure.xsd"
 IS_WEB = sys.platform == "emscripten"
 
 
+class IncompleteScenarioError(ValueError):
+    """A Scenario lacks a value that an artifact generator needs.
+
+    Raised for input that the XML schema and the data checks accept but that a
+    generator cannot turn into an artifact. The message names the VM and the
+    setting and is meant to be shown to the user as it is.
+    """
+
+
 def convert_result(result):
     if not IS_WEB:
         print(json.dumps(result, indent="  "))

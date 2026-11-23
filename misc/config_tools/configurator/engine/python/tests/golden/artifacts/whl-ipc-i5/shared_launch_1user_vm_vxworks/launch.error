@@ -1,1 +1,1 @@
-AttributeError: 'NoneType' object has no attribute 'split'
+IncompleteScenarioError: Cannot generate launch scripts: virtio network device 1 of VM "POST_STD_VM1" (id 1) has no network interface name. Enter the interface name or remove the device.

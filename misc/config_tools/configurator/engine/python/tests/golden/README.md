@@ -12,7 +12,7 @@ Each sample has one directory, `artifacts/<board directory>/<scenario stem>/`:
 | `scenario.xml` | `populateDefaultValues` XML output for the raw sample |
 | `config_summary.rst` | `generateConfigSummary` output for that XML |
 | `launch/launch_user_vm_id<N>.sh` | `generateLaunchScript` output, present only when a Post-launched VM exists |
-| `launch.error` | `<exception type>: <message>` when the launch generator raises for the raw sample |
+| `launch.error` | `<exception type>: <message>` when `generateLaunchScript` raises for the raw sample |
 
 Cases are discovered from `misc/config_tools/data/*/` by `../golden_cases.py`:
 
@@ -42,11 +42,13 @@ application rebuilds from its JSON document, so `scenario.xml` keeps the
 sample's original formatting and is not the file the application writes.
 
 `whl-ipc-i5/shared_launch_1user_vm_vxworks.xml` contains an empty
-`<network/>` virtio device. The launch generator raises
-`AttributeError: 'NoneType' object has no attribute 'split'` for it in both the
-reference and the current engine, so the case records `launch.error` instead
-of launch scripts. In the application the empty element is dropped when the
-Scenario is imported, so saving that sample is not affected.
+`<network/>` virtio device, so the case records `launch.error` instead of
+launch scripts. The engine rejects a virtio network device without an
+interface name before it calls the launch generator, and the file holds that
+`IncompleteScenarioError` message; the reference engine fails later with
+`AttributeError: 'NoneType' object has no attribute 'split'` (see "Changes
+Since the Reference Output"). In the application the empty element is dropped
+when the Scenario is imported, so saving that sample is not affected.
 
 ## Provenance
 
@@ -89,6 +91,19 @@ The four cases that existed before discovery became automatic
 `nuc11tnbi5/shared_launch_6user_vm`) were already byte-identical to the
 reference output.
 
+### Changes Since the Reference Output
+
+Each intentional difference from the reference output is listed here. Keep
+these files when regenerating from the reference commit:
+
+- `whl-ipc-i5/shared_launch_1user_vm_vxworks/launch.error` (2026-11-24): the
+  engine now checks that every virtio network device of the VMs it generates
+  launch scripts for has an interface name, and raises
+  `IncompleteScenarioError` naming the device and the VM instead of letting
+  the launch generator fail with an `AttributeError`. The file was rewritten
+  with `UPDATE_GOLDEN=1`; it is the only file that changed, and the other 22
+  cases stayed byte-identical.
+
 ### Regenerating from the Reference Commit
 
 Run from the repository root; `$REF` is a temporary checkout and `$VENV` a
@@ -120,6 +135,9 @@ cd -
 git worktree remove --force "$REF"
 rm -rf "$VENV"
 ```
+
+The reference modules restore the old text of the files listed in "Changes
+Since the Reference Output"; revert those files before committing.
 
 `reference_artifacts.py` only uses the standard library and
 `../golden_cases.py`, so the reference and current engines share discovery

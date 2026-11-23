@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 from lxml import etree
+import xmltodict
 
 import data
 import schema
@@ -13,6 +14,7 @@ from scenario_config.elementpath_overlay import evaluate_number_of_clos_id_neede
 from scenario_config.jsonschema.converter import XS2JS
 
 from acrn_configurator_engine.dispatch import METHOD_REGISTRY, dispatch
+from acrn_configurator_engine.support import IncompleteScenarioError
 
 
 DATA_DIR = Path(data.__file__).resolve().parent
@@ -274,6 +276,90 @@ class EngineOperationTests(unittest.TestCase):
         )
         for script in result.values():
             self.assertTrue(script.startswith("#!/bin/bash\n"))
+
+    @staticmethod
+    def add_virtio_network(vm, interface_name):
+        devices = vm.find("virtio_devices")
+        network = etree.SubElement(devices, "network")
+        etree.SubElement(network, "virtio_framework").text = "User space based (VBSU)"
+        etree.SubElement(network, "interface_name").text = interface_name
+
+    def test_empty_interface_name_round_trip_fails_with_a_clear_error(self):
+        # The "+" button of "Virtio network device" adds an entry with an
+        # empty interface name. Follow it through the save pipeline: populate
+        # defaults, rebuild the XML from the JSON document, validate, and
+        # generate the launch scripts.
+        root = etree.fromstring(self.source_scenario.encode("utf-8"))
+        self.add_virtio_network(root.findall("vm")[1], "")
+        populated = json.loads(
+            self.call(
+                "populateDefaultValues",
+                {
+                    "scenario": etree.tostring(root, encoding="unicode"),
+                    "scenarioJsonSchema": self.scenario_json_schema,
+                },
+            )
+        )
+        networks = populated["json"]["acrn-config"]["vm"][1]["virtio_devices"]["network"]
+        # loadScenario drops the empty value, as in the application.
+        self.assertEqual({"virtio_framework": "User space based (VBSU)"}, networks[-1])
+
+        rebuilt = xmltodict.unparse(populated["json"])
+        validation = json.loads(
+            self.call("validateScenario", {"board": self.board, "scenario": rebuilt})
+        )
+        self.assertEqual([], validation["syntactic_errors"])
+        self.assertEqual([], validation["semantic_errors"])
+
+        with self.assertRaises(IncompleteScenarioError) as raised:
+            self.call("generateLaunchScript", {"board": self.board, "scenario": rebuilt})
+        self.assertEqual(
+            'Cannot generate launch scripts: virtio network device 2 of VM '
+            '"POST_STD_VM1" (id 1) has no network interface name. Enter the '
+            "interface name or remove the device.",
+            str(raised.exception),
+        )
+
+    def test_missing_interface_names_are_reported_for_every_vm(self):
+        root = etree.fromstring(self.scenario.encode("utf-8"))
+        vms = root.findall("vm")
+        self.add_virtio_network(vms[1], "")
+        vms[2].find("virtio_devices/network/interface_name").text = " "
+        scenario = etree.tostring(root, encoding="unicode")
+
+        with self.assertRaises(IncompleteScenarioError) as raised:
+            self.call("generateLaunchScript", {"board": self.board, "scenario": scenario})
+        self.assertEqual(
+            'Cannot generate launch scripts: virtio network device 2 of VM '
+            '"POST_STD_VM1" (id 1); virtio network device 1 of VM "POST_RT_VM1" '
+            "(id 2) have no network interface name. Enter the interface name "
+            "or remove the devices.",
+            str(raised.exception),
+        )
+
+    def test_interface_name_check_follows_the_requested_vm(self):
+        from acrn_configurator_engine.generate_launch_script import (
+            generate_launch_script,
+        )
+
+        root = etree.fromstring(self.scenario.encode("utf-8"))
+        self.add_virtio_network(root.findall("vm")[2], "")
+        scenario = etree.tostring(root, encoding="unicode")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = json.loads(generate_launch_script(self.board, scenario, 1))
+            with self.assertRaisesRegex(IncompleteScenarioError, '"POST_RT_VM1"'):
+                generate_launch_script(self.board, scenario, 2)
+        self.assertEqual({"launch_user_vm_id1.sh"}, set(result))
+
+        # Without a Service VM the generator writes no script, and the check
+        # does not replace its behavior.
+        for vm in root.findall("vm"):
+            if vm.findtext("load_order") == "SERVICE_VM":
+                root.remove(vm)
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(FileNotFoundError):
+                generate_launch_script(self.board, etree.tostring(root, encoding="unicode"))
 
     def test_generate_config_summary(self):
         result = self.call(
