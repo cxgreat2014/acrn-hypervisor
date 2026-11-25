@@ -312,6 +312,12 @@ describe('Config board summary and VM actions', () => {
         expect(removeVm).not.toHaveBeenCalled()
     })
 
+    it('renames the VM that the form edits, identified by its ID', () => {
+        const renameVm = vi.fn()
+        Config.methods.vmNameChange.call({scenarioStore: {renameVm}}, 'VM1x', 'VM1', 2)
+        expect(renameVm).toHaveBeenCalledWith('VM1', 'VM1x', 2)
+    })
+
     it('ignores CPU affinity updates for a VM that no longer exists', () => {
         const updateActiveForm = vi.fn()
         Config.methods.updateCpuAffinity.call({
@@ -353,7 +359,7 @@ describe('ConfigForm model change branches', () => {
         ConfigForm.methods.dataChange.call(context, {
             newValue: vm, oldValue: {'@id': 1, name: 'OLD', vm_type: 'RTVM'}
         })
-        expect(emit).toHaveBeenCalledWith('vmNameChange', 'NEW', 'OLD')
+        expect(emit).toHaveBeenCalledWith('vmNameChange', 'NEW', 'OLD', 1)
         expect(emit).not.toHaveBeenCalledWith('updateCpuAffinity', expect.anything())
         expect(context.vmNameCache).toBe('NEW')
         expect(emit).toHaveBeenLastCalledWith('scenarioConfigFormDataUpdate', 1, vm)

@@ -413,16 +413,32 @@ export const useScenarioStore = defineStore('scenario', {
     update(vmId: VmId, data: ScenarioDoc): void {
       this.updateActiveForm(vmId, data)
     },
-    renameVm(oldName: string, newName: string): void {
+    renameVm(oldName: string, newName: string, vmId?: VmId): void {
       if (!this.doc) {
         return
       }
-      const vm =
-        this.doc.vm?.find((candidate: ScenarioDoc) => candidate.name === newName) ??
-        this.doc.vm?.find((candidate: ScenarioDoc) => candidate.name === oldName) ??
-        (this.activeVmId >= 0
-          ? this.doc.vm?.find((candidate: ScenarioDoc) => candidate['@id'] === this.activeVmId)
-          : undefined)
+      let vm: ScenarioDoc | undefined
+      if (
+        Array.isArray(this.doc.vm) &&
+        typeof vmId === 'number' &&
+        Number.isInteger(vmId) &&
+        vmId >= 0
+      ) {
+        // The form names the VM it edits. A name lookup is ambiguous while
+        // the new name passes through another VM's name (VM2 -> VM1 -> VM1x)
+        // and would rename that VM and move its references.
+        vm = this.doc.vm.find((candidate: ScenarioDoc) => candidate['@id'] === vmId)
+        if (!vm) {
+          return
+        }
+      } else {
+        vm =
+          this.doc.vm?.find((candidate: ScenarioDoc) => candidate.name === newName) ??
+          this.doc.vm?.find((candidate: ScenarioDoc) => candidate.name === oldName) ??
+          (this.activeVmId >= 0
+            ? this.doc.vm?.find((candidate: ScenarioDoc) => candidate['@id'] === this.activeVmId)
+            : undefined)
+      }
       let changed = false
       if (vm) {
         if (!Number.isInteger(vm.uid)) {

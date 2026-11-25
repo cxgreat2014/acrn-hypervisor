@@ -3628,6 +3628,66 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         }
     })
 
+    test('renames only the edited VM when the new name passes through another VM name', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'whl-ipc-i5' && item.scenario === 'hybrid_rt_launch_1user_vm_waag')
+        const folder = await stageFixture(temporaryRoot, historyDirectory, fixture)
+        await backToWelcome(driver)
+        await openWorkingFolderWithSchema(driver)
+        const ivshmemTargets = scenario => {
+            const uidByName = new Map(scenario.vm.map(vm => [vm.name, vm.uid]))
+            return scenario.hv.FEATURES.IVSHMEM.IVSHMEM_REGION
+                .flatMap(region => region.IVSHMEM_VMS.IVSHMEM_VM)
+                .map(entry => ({name: entry.VM_NAME, ownerUid: uidByName.get(entry.VM_NAME), uid: entry.VM_UID}))
+        }
+        try {
+            const before = await currentScenarioData(driver)
+            const vm1Uid = before.vm.find(vm => vm.name === 'POST_STD_VM1').uid
+            assert.ok(ivshmemTargets(before).some(entry => entry.uid === vm1Uid),
+                'the fixture must reference POST_STD_VM1 through IVSHMEM')
+
+            await selectVMTab(driver, 'POST_STD_VM2')
+            // A user typing "POST_STD_VM1x" passes through "POST_STD_VM1",
+            // the name of another VM, one keystroke before the final name.
+            for (const typed of ['POST_STD_VM1', 'POST_STD_VM1x']) {
+                await setNamedFormValue(driver, 'VM name', typed)
+                await waitUntil(async () => (await currentScenarioData(driver))
+                    .vm.filter(vm => vm.name === typed).length >= 1, {
+                    message: `the typed name ${typed} to reach the Scenario`
+                })
+            }
+            await new Promise(resolve => setTimeout(resolve, 500))
+
+            const after = await currentScenarioData(driver)
+            const vm1 = after.vm.find(vm => vm.uid === vm1Uid)
+            assert.equal(vm1.name, 'POST_STD_VM1', 'the other VM must keep its name')
+            assert.deepEqual(after.vm.map(vm => vm.name).sort(),
+                ['ACRN_Service_VM', 'POST_STD_VM1', 'POST_STD_VM1x', 'PRE_RT_VM0'])
+            assert.ok(ivshmemTargets(after).some(entry =>
+                entry.name === 'POST_STD_VM1' && entry.uid === vm1Uid),
+            `the IVSHMEM reference must stay with POST_STD_VM1: ${JSON.stringify(ivshmemTargets(after))}`)
+            const tabs = await driver.executeScript(`
+                return Array.from(document.querySelectorAll('.TabBox .Tab'))
+                    .map(tab => tab.textContent.trim());
+            `)
+            assert.ok(tabs.some(text => text.includes('POST_STD_VM1') && !text.includes('POST_STD_VM1x')),
+                `the POST_STD_VM1 tab must keep its label: ${JSON.stringify(tabs)}`)
+            assert.ok(tabs.some(text => text.includes('POST_STD_VM1x')), JSON.stringify(tabs))
+
+            const result = await saveScenario(driver)
+            assert.ok(result.body?.includes('All files successfully saved'), JSON.stringify(result))
+            const scenarioXML = await fs.readFile(path.join(folder, 'scenario.xml'), 'utf8')
+            assert.match(scenarioXML, /<name>POST_STD_VM1<\/name>/)
+            assert.match(scenarioXML, /<name>POST_STD_VM1x<\/name>/)
+            assert.match(scenarioXML, /<VM_NAME>POST_STD_VM1<\/VM_NAME>/)
+            await closeVisibleModal(driver)
+        } catch (error) {
+            preserveTemporaryRoot = true
+            await driver.screenshot(path.join(artifacts, 'rename-through-name-regression.png')).catch(() => {})
+            throw error
+        }
+    })
+
     test('toggles a real-time vCPU and persists it', async () => {
         const fixture = bundledFixtures.find(item =>
             item.board === 'whl-ipc-i5' && item.scenario === 'hybrid_rt_launch_1user_vm_waag')

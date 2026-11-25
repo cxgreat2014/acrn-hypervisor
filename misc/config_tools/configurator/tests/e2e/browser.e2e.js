@@ -1958,6 +1958,13 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                 store.renameVm('', 'name');
                 store.renameVm('equal', 'equal');
                 out.renameUnchanged = store.revision === unchangedRevision;
+                store.doc = {hv: {}, vm: [
+                    {name: 'first', uid: 1, '@id': 0}, {name: 'second', uid: 2, '@id': 1},
+                ]};
+                store.renameVm('second', 'first', 1);
+                store.renameVm('first', 'firstx', 1);
+                store.renameVm('first', 'missing', 7);
+                out.renameById = store.doc.vm.map(vm => vm.name);
 
                 store.doc = {
                     hv: {
@@ -2402,6 +2409,8 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
         assert.equal(outcome.byActiveVm, 'missing-new')
         assert.equal(outcome.renameAssignedUid, true)
         assert.equal(outcome.renameUnchanged, true)
+        assert.deepEqual(outcome.renameById, ['first', 'firstx'],
+            'a rename must change only the VM with the given ID')
         assert.ok(outcome.legacy.ivshmem.includes('"VM_NAME":"renamed"'), outcome.legacy.ivshmem)
         assert.equal((outcome.legacy.ivshmem.match(/"old"/g) || []).length, 1,
             'the non-array IVSHMEM entry must stay untouched')

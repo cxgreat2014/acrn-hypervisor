@@ -68,7 +68,7 @@ describe('ConfigForm parameter modes', () => {
 
         wrapper.vm.dataChange({newValue: currentFormData, oldValue: currentFormData})
 
-        expect(wrapper.emitted('vmNameChange')).toEqual([['E2E_SHARED_VM', 'POST_STD_VM1']])
+        expect(wrapper.emitted('vmNameChange')).toEqual([['E2E_SHARED_VM', 'POST_STD_VM1', 1]])
         expect(wrapper.emitted('scenarioConfigFormDataUpdate')).toEqual([[1, currentFormData]])
     })
 

@@ -278,8 +278,8 @@ export default {
     scenarioConfigFormDataUpdate(vmid, data) {
       this.scenarioStore.updateActiveForm(vmid, data)
     },
-    vmNameChange(newname, oldname) {
-      this.scenarioStore.renameVm(oldname, newname)
+    vmNameChange(newname, oldname, vmId) {
+      this.scenarioStore.renameVm(oldname, newname, vmId)
     },
     updateCpuAffinity(vmid) {
       const vm = this.scenario.vm.find((vmConfig) => vmConfig['@id'] === vmid)

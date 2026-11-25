@@ -148,7 +148,7 @@ export default {
         // skip hv settings
         if (newID !== -1) {
           if (this.vmNameCache !== newValue.name) {
-            this.$emit('vmNameChange', newValue.name, this.vmNameCache)
+            this.$emit('vmNameChange', newValue.name, this.vmNameCache, newID)
             this.vmNameCache = newValue.name
           }
           if (vmType != 'RTVM') {

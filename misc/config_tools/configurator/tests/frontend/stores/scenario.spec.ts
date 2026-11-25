@@ -316,6 +316,72 @@ describe('scenario editing guards', () => {
         expect(store.userEditRevision).toBe(1)
     })
 
+    it('renames only the edited VM when its name passes through another VM name', () => {
+        const store = useScenarioStore()
+        store.load({
+            hv: {
+                FEATURES: {
+                    IVSHMEM: {
+                        IVSHMEM_REGION: [{
+                            IVSHMEM_VMS: {IVSHMEM_VM: [{VM_NAME: 'VM1'}, {VM_NAME: 'VM2'}]}
+                        }]
+                    }
+                },
+                vuart_connections: {
+                    vuart_connection: [{endpoint: [{vm_name: 'VM0'}, {vm_name: 'VM1'}]}]
+                },
+                CACHE_REGION: {
+                    CACHE_ALLOCATION: [{POLICY: [{VM: 'VM1'}, {VM: 'VM2'}]}]
+                }
+            },
+            vm: [
+                {'@id': 0, name: 'VM0', load_order: 'PRE_LAUNCHED_VM', vm_type: 'RTVM'},
+                {'@id': 1, name: 'VM1', load_order: 'SERVICE_VM', vm_type: 'STANDARD_VM'},
+                {'@id': 2, name: 'VM2', load_order: 'POST_LAUNCHED_VM', vm_type: 'STANDARD_VM'}
+            ]
+        })
+        const referenceUids = () => ({
+            ivshmem: store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION[0].IVSHMEM_VMS.IVSHMEM_VM
+                .map(entry => entry.VM_UID),
+            vuart: store.doc.hv.vuart_connections.vuart_connection[0].endpoint
+                .map(entry => entry.VM_UID),
+            cache: store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY.map(entry => entry.VM_UID)
+        })
+        const uidsBefore = referenceUids()
+        const vm1Uid = store.doc.vm[1].uid
+        store.activeVmId = 2
+
+        // ConfigForm emits vmNameChange before the form data update, and the
+        // form edits a clone, so the store still holds the previous name when
+        // renameVm runs. "VM1" is a transient state on the way to "VM1x".
+        let previousName = 'VM2'
+        for (const typed of ['V', 'VM', 'VM1', 'VM1x']) {
+            store.renameVm(previousName, typed, 2)
+            store.updateActiveForm(2, {...store.doc.vm[2], name: typed})
+            previousName = typed
+            expect(store.doc.vm[1].name).toBe('VM1')
+            expect(store.doc.vm[1].uid).toBe(vm1Uid)
+        }
+
+        expect(store.doc.vm.map(vm => vm.name)).toEqual(['VM0', 'VM1', 'VM1x'])
+        expect(referenceUids()).toEqual(uidsBefore)
+        expect(store.doc.hv.CACHE_REGION.CACHE_ALLOCATION[0].POLICY.map(entry => entry.VM))
+            .toEqual(['VM1', 'VM1x'])
+        expect(store.doc.hv.FEATURES.IVSHMEM.IVSHMEM_REGION[0].IVSHMEM_VMS.IVSHMEM_VM
+            .map(entry => entry.VM_NAME)).toEqual(['VM1', 'VM1x'])
+    })
+
+    it('ignores a rename for a VM ID that is not in the document', () => {
+        const store = useScenarioStore()
+        store.doc = {hv: {}, vm: [{'@id': 0, uid: 1, name: 'VM0'}]}
+
+        store.renameVm('VM0', 'VM0_NEW', 5)
+
+        expect(store.doc.vm[0].name).toBe('VM0')
+        expect(store.dirty).toBe(false)
+        expect(store.revision).toBe(0)
+    })
+
     it('returns -1 rather than adding a VM without a document', async () => {
         const store = useScenarioStore()
 

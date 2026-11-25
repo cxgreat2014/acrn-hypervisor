@@ -107,9 +107,13 @@ export function syncVmReferences(doc: ScenarioDoc, alias?: { name: string; uid: 
       const currentName = entry[nameKey]
       const named = byName.get(String(currentName))
       let uid = entry[VM_UID_KEY]
-      if (alias && alias.name && currentName === alias.name) {
+      // A reference whose uid already names a VM with its stored name stays
+      // put, even while another VM shares that name for a moment (VM2 typed
+      // as VM1x passes through VM1) or is being renamed away from it.
+      const consistent = Number.isInteger(uid) && byUid.get(uid)?.name === currentName
+      if (!consistent && alias && alias.name && currentName === alias.name) {
         uid = alias.uid
-      } else if (named) {
+      } else if (!consistent && named) {
         // A reference widget stores the newly chosen name. If the object still
         // carries an older uid, the name is the newer user intent.
         uid = named.uid
