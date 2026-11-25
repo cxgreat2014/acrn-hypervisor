@@ -118,14 +118,15 @@ function getClosMask(
   type: PolicyType,
   maxLength: number
 ): string {
+  // A zero or missing virtual CLOS count must not produce "0xNaN", a mask of
+  // the wrong width or a RangeError; an empty mask is the only meaningful
+  // allocation in that case, for a new and for an existing policy alike.
+  if (!Number.isFinite(maxLength) || maxLength <= 0) {
+    return '0x0'
+  }
   const policy = findPolicy(doc, cacheId, cacheLevel, vmName, vcpu, type)
   if (policy) {
     return rangeToHex(hexToRange(policy.CLOS_MASK, maxLength), maxLength)
-  }
-  // A zero or missing virtual CLOS count must not produce "0xNaN"; an empty
-  // mask is the only meaningful allocation in that case.
-  if (!Number.isFinite(maxLength) || maxLength <= 0) {
-    return '0x0'
   }
   return '0x' + Number.parseInt('1'.repeat(Math.floor(maxLength)), 2).toString(16)
 }
@@ -271,7 +272,8 @@ function getVCATData(input: CatInput, region: CatRegionView, switches: CatSwitch
             vmConfig,
             0,
             'Unified',
-            vmConfig.virtual_cat_number!
+            // The schema default is 0, and the element may be absent.
+            Number(vmConfig.virtual_cat_number ?? 0)
           )
         )
       }

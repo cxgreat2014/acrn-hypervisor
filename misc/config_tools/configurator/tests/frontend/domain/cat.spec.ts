@@ -94,6 +94,40 @@ describe('domain CAT derivation', () => {
         expect(vcatPolicy?.CLOS_MASK).toBe('0x0')
     })
 
+    it.each([
+        ['zero', 0],
+        ['missing', undefined],
+    ])('keeps a zero mask for an existing vCAT policy when the virtual CLOS count is %s',
+        (_label, count) => {
+            const input = makeInput()
+            input.doc.hv!.FEATURES!.RDT = {
+                RDT_ENABLED: 'y', CDP_ENABLED: 'n', VCAT_ENABLED: 'y'
+            }
+            const vm = input.doc.vm!.find(candidate => candidate.name === 'post')!
+            vm.virtual_cat_support = 'y'
+            if (count === undefined) {
+                delete vm.virtual_cat_number
+            } else {
+                vm.virtual_cat_number = count
+            }
+            const vcatMask = () => deriveCatView(input)!.regions[0].data.VCAT
+                .find(policy => policy.VM === 'post')?.CLOS_MASK
+
+            // The first save stores the derived policy; the next derivation
+            // then reads the mask back from that existing policy.
+            expect(vcatMask()).toBe('0x0')
+            input.doc.hv!.CACHE_REGION = buildCacheRegion(deriveCatView(input))!
+            expect(vcatMask()).toBe('0x0')
+
+            // A wide mask stored by another tool must not produce a wrong
+            // width or a RangeError either.
+            const policy = input.doc.hv!.CACHE_REGION!.CACHE_ALLOCATION[0].POLICY
+                .find(candidate => candidate.VM === 'post' && candidate.TYPE === 'Unified' &&
+                    candidate.VCPU === 0 && candidate.CLOS_MASK === '0x0')!
+            policy.CLOS_MASK = '0xffff'
+            expect(vcatMask()).toBe('0x0')
+        })
+
     it('returns RDT, CDP, and VCAT corrections without applying them', () => {
         const input = makeInput()
         input.doc.hv!.FEATURES!.RDT = {RDT_ENABLED: 'n', CDP_ENABLED: 'y', VCAT_ENABLED: 'y'}
