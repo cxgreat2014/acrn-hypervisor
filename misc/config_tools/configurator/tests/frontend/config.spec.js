@@ -84,7 +84,7 @@ describe('scenario editing', () => {
         store.schemas = {}
 
         expect(store.getCatView()).toEqual({
-            errorMsg: "This board(or CPU) doesn't support CAT which means there is no any CAT capability.</br>" +
+            errorMsg: "This board(or CPU) doesn't support CAT which means there is no any CAT capability.\n" +
                 'There is no Cache Region was shared which means "all support CAT region only have one CPU core".',
             regions: [],
             summary: {}

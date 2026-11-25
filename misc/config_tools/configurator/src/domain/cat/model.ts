@@ -85,6 +85,7 @@ export interface CatSummary {
 }
 
 export interface CatView {
+  /** Plain text; lines are separated by "\n". It may contain VM names. */
   errorMsg: string
   regions: CatRegionView[]
   summary: CatSummary

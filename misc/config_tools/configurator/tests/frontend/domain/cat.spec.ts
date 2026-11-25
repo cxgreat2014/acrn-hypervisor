@@ -159,6 +159,23 @@ describe('domain CAT derivation', () => {
         )
     })
 
+    it('reports VM names as plain text lines without markup', () => {
+        const input = makeInput()
+        input.doc.vm = [{'@id': 0, name: '<b>x</b>', load_order: 'PRE_LAUNCHED_VM'}]
+
+        expect(deriveCatView(input)!.errorMsg.split('\n')).toEqual([
+            'CPU affinity is not set for the following VMs:',
+            'VM <b>x</b> has no CPU affinity setting',
+            'Please set CPU affinity for all VMs',
+        ])
+
+        input.board.CAT_INFO = []
+        expect(deriveCatView(input)!.errorMsg.split('\n')).toEqual([
+            "This board(or CPU) doesn't support CAT which means there is no any CAT capability.",
+            'There is no Cache Region was shared which means "all support CAT region only have one CPU core".',
+        ])
+    })
+
     it('constructs region counts and per-level module ordering', () => {
         const input = makeInput()
         input.board.CAT_INFO = [

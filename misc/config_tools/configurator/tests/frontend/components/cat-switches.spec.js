@@ -116,3 +116,34 @@ describe('CAT switch view synchronization', () => {
         expect(formData.FEATURES.RDT.CDP_ENABLED).toBe('y')
     })
 })
+
+describe('CAT error message rendering', () => {
+    it('shows VM names from a loaded Scenario as text, never as markup', async () => {
+        const {store, wrapper} = mountCat({RDT_ENABLED: 'y', CDP_ENABLED: 'n', VCAT_ENABLED: 'n'})
+        store.board = {CAT_INFO: [{
+            id: '0', level: 3, type: 'Unified', cache_size: 1024 * 1024,
+            capacity_mask_length: 4, processors: [0, 1]
+        }]}
+        store.schemas = {HV: {BasicConfigType: {definitions: {
+            CPUAffinityConfiguration: {properties: {pcpu_id: {enum: [0, 1]}}}
+        }}}}
+        store.doc.vm = [{'@id': 0, name: '<img src=x onerror=alert(1)>', load_order: 'PRE_LAUNCHED_VM'}]
+        wrapper.vm.updateCatInfo()
+        await nextTick()
+
+        const message = wrapper.find('.py-3 > span')
+        expect(message.find('img').exists()).toBe(false)
+        expect(message.text()).toContain('VM <img src=x onerror=alert(1)> has no CPU affinity setting')
+        expect(message.findAll('br')).toHaveLength(2)
+    })
+
+    it('keeps the line break of the unsupported-board message', async () => {
+        const {wrapper} = mountCat()
+        await nextTick()
+
+        const message = wrapper.find('.py-3 > span')
+        expect(message.findAll('br')).toHaveLength(1)
+        expect(message.text()).toContain("This board(or CPU) doesn't support CAT")
+        expect(message.text()).toContain('There is no Cache Region was shared')
+    })
+})

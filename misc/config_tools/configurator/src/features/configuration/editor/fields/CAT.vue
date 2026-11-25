@@ -58,7 +58,12 @@
     </div>
     <!-- begin CAT Table -->
     <div class="py-3" v-if="CAT_INFO.errorMsg">
-      <span v-html="CAT_INFO.errorMsg"></span>
+      <!-- The message carries VM names from the Scenario: render it as text. -->
+      <span>
+        <template v-for="(line, index) in CAT_INFO.errorMsg.split('\n')" :key="index">
+          <br v-if="index > 0" />{{ line }}
+        </template>
+      </span>
     </div>
     <template v-for="(CACHE_ALLOCATION, index) in CAT_INFO.regions" :key="index">
       <div class="py-4" v-if="RDT_ENABLED === 'y'">
