@@ -130,6 +130,10 @@ import ConfigForm from './editor/ConfigForm.vue'
 import SaveScenario from './scenario/SaveScenario.vue'
 
 import { convertScenarioToXML } from '../../domain/scenario'
+import {
+  findInvalidNetworkInterface,
+  invalidNetworkInterfaceMessage,
+} from '../../domain/scenario/network'
 import { mapErrors } from '../../domain/validation/mapErrors'
 import { useScenarioStore } from '../../stores/scenario'
 import { useValidationStore } from '../../stores/validation'
@@ -377,6 +381,13 @@ export default {
       }
       if (_.isEmpty(this.scenario.vm)) {
         return this.showSaveError('Please add at least one VM')
+      }
+      const invalidNetwork = findInvalidNetworkInterface(this.scenario)
+      if (invalidNetwork) {
+        // Launch scripts cannot be generated for this device. Stop before
+        // any file is written and open the VM that holds the field.
+        await this.switchTab(invalidNetwork.vmId)
+        return this.showSaveError(invalidNetworkInterfaceMessage(invalidNetwork))
       }
       const vmNameError = this.confirmVmName()
 

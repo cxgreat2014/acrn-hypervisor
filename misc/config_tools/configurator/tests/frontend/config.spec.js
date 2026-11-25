@@ -287,6 +287,44 @@ describe('scenario editing', () => {
 })
 
 describe('scenario saving', () => {
+    it('writes nothing and opens the VM whose Virtio network device has no interface name', async () => {
+        const writeFile = vi.spyOn(platform.fs, 'writeTextAtomic').mockResolvedValue()
+        const switchTab = vi.fn(() => Promise.resolve())
+        const context = {
+            saving: false,
+            showTotalMessageFlag: false,
+            totalMsg: '',
+            scenario: {
+                hv: {},
+                vm: [
+                    {'@id': 0, name: 'ACRN_Service_VM', load_order: 'SERVICE_VM'},
+                    {'@id': 1, name: 'POST_STD_VM1', load_order: 'POST_LAUNCHED_VM',
+                        virtio_devices: {network: [
+                            {virtio_framework: 'User space based (VBSU)', interface_name: 'WaaG'},
+                            {virtio_framework: 'User space based (VBSU)', interface_name: ''}
+                        ]}}
+                ]
+            },
+            board: {content: '<board/>'},
+            WorkingFolder: '/work/',
+            switchTab,
+            formatSaveReport: Config.methods.formatSaveReport,
+            showSaveError: Config.methods.showSaveError,
+            confirmVmName: Config.methods.confirmVmName
+        }
+        mockDefaultsFor(context)
+
+        const result = await Config.methods.saveScenario.call(context)
+
+        expect(switchTab).toHaveBeenCalledWith(1)
+        expect(result).toContain('Scenario xml save failed')
+        expect(result).toContain('Virtio network device 2 of VM POST_STD_VM1 needs a network interface name')
+        expect(engine.populateDefaults).not.toHaveBeenCalled()
+        expect(writeFile).not.toHaveBeenCalled()
+        expect(context.showTotalMessageFlag).toBe(true)
+        expect(context.saving).toBe(false)
+    })
+
     it('saves the Scenario but skips generated artifacts for duplicate VM names', async () => {
         const writeFile = vi.spyOn(platform.fs, 'writeTextAtomic').mockResolvedValue()
         vi.spyOn(engine, 'validate').mockReturnValue({

@@ -4390,6 +4390,55 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         }
     })
 
+    test('blocks a save while a Virtio network device has no interface name', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'nuc11tnbi5' && item.scenario === 'shared_launch_6user_vm')
+        const folder = await stageFixture(temporaryRoot, historyDirectory, fixture)
+        const scenarioPath = path.join(folder, 'scenario.xml')
+        const originalXML = await fs.readFile(scenarioPath, 'utf8')
+        await backToWelcome(driver)
+        await openWorkingFolder(driver)
+        try {
+            await selectVMTab(driver, 'POST_STD_VM1')
+            await clickWidgetTool(driver, '.virtio_network', 1)
+            await waitUntil(async () => (await driver.findElements('.virtio_network')).length === 2, {
+                message: 'a second, unnamed Virtio network device'
+            })
+            await waitUntil(async () => (await currentScenarioData(driver)).vm
+                .find(vm => vm.name === 'POST_STD_VM1').virtio_devices.network.length === 2, {
+                message: 'the unnamed device to reach the Scenario'
+            })
+            await selectVMTab(driver, 'ACRN_Service_VM')
+
+            const result = await saveScenario(driver)
+            assert.ok(result.body?.includes(
+                'Virtio network device 2 of VM POST_STD_VM1 needs a network interface name'),
+            JSON.stringify(result))
+            assert.ok(result.body?.includes('Scenario xml save failed'), result.body)
+            await closeVisibleModal(driver)
+
+            // The editor now shows the VM and the device that needs a name.
+            const active = await driver.findElements('.TabBox .Tab.Active')
+            assert.equal(active.length, 1)
+            assert.match(await driver.text(active[0]), /POST_STD_VM1/)
+            assert.equal(await driver.executeScript(`
+                const inputs = document.querySelectorAll('.virtio_network input');
+                return inputs[1] ? inputs[1].classList.contains('is-invalid') : null;
+            `), true, 'the unnamed interface field must be marked invalid')
+
+            assert.equal(await fs.readFile(scenarioPath, 'utf8'), originalXML,
+                'scenario.xml must not be written')
+            await assert.rejects(fs.access(path.join(folder, 'config_summary.rst')),
+                'config_summary.rst must not be written')
+            assert.deepEqual(await launchScriptNames(folder), [],
+                'no launch script may be written')
+        } catch (error) {
+            preserveTemporaryRoot = true
+            await driver.screenshot(path.join(artifacts, 'empty-interface-name-regression.png')).catch(() => {})
+            throw error
+        }
+    })
+
     test('keeps the page responsive behind the save overlay while the worker saves', async () => {
         const fixture = bundledFixtures.find(item =>
             item.board === 'nuc11tnbi5' && item.scenario === 'shared')

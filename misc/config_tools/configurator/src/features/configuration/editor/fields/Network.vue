@@ -78,6 +78,7 @@ import { Icon } from '@vicons/utils'
 import { Plus, Minus } from '@vicons/fa'
 import { fieldProps, vueUtils } from '@lljj/vue3-form-naive'
 import IconInfo from '@lljj/vjsf-utils/icons/IconInfo.vue'
+import { isValidInterfaceName } from '../../../../domain/scenario/network'
 
 export default {
   name: 'Network',
@@ -119,8 +120,11 @@ export default {
   },
   methods: {
     validateInterfaceName(value) {
-      var regexp = new RegExp(this.NetworkConfiguration.properties.interface_name.pattern)
-      return value != null && regexp.test(value)
+      // The same rule blocks saving, so the field and the save agree.
+      return isValidInterfaceName(
+        value,
+        this.NetworkConfiguration.properties.interface_name.pattern
+      )
     },
     removeVirtioNetwork(index) {
       this.defaultVal.splice(index, 1)
