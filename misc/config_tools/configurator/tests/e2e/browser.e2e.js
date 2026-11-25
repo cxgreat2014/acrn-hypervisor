@@ -1527,11 +1527,16 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                 out.emptyTranslated = validation.apply(
                     {syntactic_errors: [], semantic_errors: []}, {vm: []});
 
+                let outdatedCalls = 0;
                 out.staleValidate = await validation.validate({
                     boardXml: '', scenarioXml: '', doc: {vm: []},
                     isCurrent: () => false,
+                    onOutdated: () => {
+                        outdatedCalls += 1;
+                    },
                     validateScenario: () => ({syntactic_errors: [], semantic_errors: []}),
                 });
+                out.outdatedCalls = outdatedCalls;
                 let thrown = '';
                 try {
                     await validation.validate({
@@ -1573,6 +1578,8 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
         assert.equal(outcome.applied[-1][0].message, 'hv issue')
         assert.deepEqual(outcome.emptyTranslated, {})
         assert.equal(outcome.staleValidate, null)
+        assert.equal(outcome.outdatedCalls, 1,
+            'a result dropped because the document changed must ask for a new validation')
         assert.equal(outcome.thrown, 'validation boom')
         assert.equal(outcome.staleThrow, null)
     })
@@ -2252,6 +2259,63 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                     detail: abandoned.steps.find(step => step.id === 'populateDefaults').detail,
                     writes: abandonedWrites,
                 };
+
+                // An edit made while the worker populates defaults keeps the
+                // edited document and fails the save instead of dropping it.
+                resetSavePipeline();
+                engine.populateDefaults = () => new Promise(resolve => {
+                    releasePopulate = () => resolve({
+                        json: {'acrn-config': JSON.parse(JSON.stringify(emptyScenario))},
+                    });
+                });
+                let editedWrites = 0;
+                platform.fs.writeTextAtomic = async () => {
+                    editedWrites += 1;
+                };
+                store.doc = JSON.parse(JSON.stringify(emptyScenario));
+                const editedSave = store.save('/tmp/work');
+                store.updateActiveForm(-1, {FEATURES: {RDT: {RDT_ENABLED: 'n'}}, RELEASE: 'y'});
+                releasePopulate();
+                const edited = await editedSave;
+                out.saveEditedDuringSave = {
+                    success: edited.success,
+                    detail: edited.steps.find(step => step.id === 'populateDefaults').detail,
+                    writes: editedWrites,
+                    release: store.doc.hv.RELEASE,
+                };
+
+                // A validation dropped because the document changed is
+                // repeated once edits pause, but not while a save runs.
+                const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+                store.board = {content: '<board/>', CAT_INFO: []};
+                store.doc = {hv: {RELEASE: 'n'}, vm: []};
+                let validations = 0;
+                let releaseValidation;
+                engine.validate = () => {
+                    validations += 1;
+                    if (validations === 1) {
+                        return new Promise(resolve => {
+                            releaseValidation = () =>
+                                resolve({syntactic_errors: [], semantic_errors: []});
+                        });
+                    }
+                    return {syntactic_errors: [], semantic_errors: []};
+                };
+                const outdated = store.validateCurrent();
+                store.updateActiveForm(-1, {RELEASE: 'y'});
+                store.saving = true;
+                releaseValidation();
+                out.outdatedValidation = await outdated;
+                await wait(450);
+                out.validationsWhileSaving = validations;
+                store.saving = false;
+                await wait(450);
+                out.validationsAfterSave = validations;
+                engine.validate = async () => {
+                    throw new Error('revalidation boom');
+                };
+                store.scheduleRevalidation();
+                await wait(450);
                 return out;
             } finally {
                 store.board = saved.board;
@@ -2405,6 +2469,17 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             detail: 'The workspace changed while the Scenario was being saved. Nothing was written.',
             writes: 0,
         })
+        assert.deepEqual(outcome.saveEditedDuringSave, {
+            success: false,
+            detail: 'The Scenario changed while it was being saved. ' +
+                'Save again to persist the latest edits.',
+            writes: 0,
+            release: 'y',
+        })
+        assert.equal(outcome.outdatedValidation, null)
+        assert.equal(outcome.validationsWhileSaving, 1,
+            'the repeated validation must wait for the running save')
+        assert.equal(outcome.validationsAfterSave, 2)
     })
 
     test('fails waiting engine requests on a worker error and keeps serving later ones', async () => {

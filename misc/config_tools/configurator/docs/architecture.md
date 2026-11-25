@@ -168,7 +168,16 @@ snapshots.
 - `doc`: the current `{hv, vm[]}`; VM selection uses internal `@id`, while names
   are used for display, references, and artifacts;
 - `activeVmId`: `-1` for the HV;
-- `dirty` and `revision`: edit state and a monotonically increasing version.
+- `dirty` and `revision`: edit state and a monotonically increasing version
+  of the document; a validation result is applied only if `revision` did not
+  change while it ran;
+- `loadToken`: incremented when a Board/Scenario file load starts, on `reset`
+  and when the Board or Scenario component unmounts (`invalidate`). A load
+  drops its result only when its token is no longer current, so editing a
+  field while a file loads does not cancel the import;
+- `userEditRevision` and `editsDuringSave`: real user edits (no-op form
+  refreshes are filtered out) before and during a save, used to stop a save
+  whose snapshot no longer matches the document.
 
 The main getters are `activeVm`, `activeSchema`, `activeFormData`,
 `vmsByLoadOrder`, and `vmNames`. Schema selection and dynamic PCI enums are
@@ -193,6 +202,11 @@ loading overlay.
 2. Scenario loading goes through `scenarioStore.loadFromFile`, which performs
    structural validation, `loadScenario`, `load`, and initial validation. Newly
    created and imported documents enter through `load` / `importScenario`.
+   `load` clears the validation errors of the previous document. If the user
+   edits the document while it is being validated, the outdated result is
+   dropped and the store validates the current document again once edits
+   pause for `REVALIDATION_DELAY_MS` (after a running save, which validates
+   the document it writes).
 3. Form changes call `updateActiveForm`. The store replaces HV/VM data by `@id`,
    repairs VM-name references, applies the RTVM `real_time_vcpu` correction, and
    updates the active PCI schema.
@@ -260,14 +274,19 @@ Engine steps (`populateDefaults`, `validate`, summary, and launch-script
 generation) are awaited one after another in this order; nothing runs in
 parallel. If the workspace is reset or another Scenario is loaded before
 defaults are populated, the store abandons the save at `populateDefaults`
-without writing any file or replacing the new document.
+without writing any file or replacing the new document. If the user edited the
+document after the save started, the save fails at the same step with "The
+Scenario changed while it was being saved", keeps the edited document and writes
+nothing; it never reports success for a snapshot that lost an edit.
 
 While a save runs, `Config.vue` shows a blocking `BusyOverlay`
 (`.engine-busy-overlay`, `role="status"`) that stops pointer input to the page
 while it keeps rendering; Board/Scenario loads show the same overlay in a
 passive, click-through form (`.engine-busy-overlay-passive`). The overlay is
 appended after the existing Config markup, so existing selectors and rendering
-order are unchanged.
+order are unchanged. The editor container is also `inert` during a save, so
+keyboard focus (Tab) cannot reach the form either; it stays dimmed
+(`.config-editor-saving`) and `aria-busy`.
 
 ## 6. Platform and Native Backend
 

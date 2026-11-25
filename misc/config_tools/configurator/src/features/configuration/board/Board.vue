@@ -118,6 +118,9 @@ export default {
     // Todo: auto load board
   },
   beforeUnmount() {
+    // A Board read that finishes after the configuration closed must not be
+    // written into that working folder.
+    this.scenarioStore.invalidate()
     this.workspaceStore.invalidate('Board')
   },
   computed: {

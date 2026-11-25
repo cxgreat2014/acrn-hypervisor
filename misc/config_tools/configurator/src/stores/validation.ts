@@ -11,6 +11,8 @@ interface ValidationRequest {
   scenarioXml: string
   doc: ValidationScenario
   isCurrent: () => boolean
+  /** Called when the result is dropped because the document changed. */
+  onOutdated?: () => void
   validateScenario: (
     boardXml: string,
     scenarioXml: string
@@ -33,14 +35,26 @@ export const useValidationStore = defineStore('validation', {
     },
     async validate(request: ValidationRequest): Promise<MappedValidationErrors | null> {
       const revision = ++this.revision
+      // A newer validation or clear() replaces this request; an edited
+      // document makes its result outdated, so the caller may repeat it.
+      const outdated = (): boolean => {
+        if (revision !== this.revision) {
+          return true
+        }
+        if (!request.isCurrent()) {
+          request.onOutdated?.()
+          return true
+        }
+        return false
+      }
       try {
         const result = await request.validateScenario(request.boardXml, request.scenarioXml)
-        if (revision !== this.revision || !request.isCurrent()) {
+        if (outdated()) {
           return null
         }
         return this.apply(result, request.doc)
       } catch (error) {
-        if (revision !== this.revision || !request.isCurrent()) {
+        if (outdated()) {
           return null
         }
         throw error

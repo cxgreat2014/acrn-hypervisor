@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { convertScenarioToXML, newVM } from '../domain/scenario'
-import { runSavePipeline } from '../domain/artifacts/pipeline'
+import { runSavePipeline, STALE_SAVE_MESSAGE } from '../domain/artifacts/pipeline'
 import type { SaveReport } from '../domain/artifacts/pipeline'
 import { correctSwitches, deriveCatView } from '../domain/cat/derive'
 import type {
@@ -61,6 +61,20 @@ export const NEW_VM_ID: VmId = -2
 export const WORKSPACE_CHANGED_MESSAGE =
   'The workspace changed while the Scenario was being saved. Nothing was written.'
 
+/** Quiet period after an edit before a discarded validation is repeated. */
+export const REVALIDATION_DELAY_MS = 300
+
+// The pending revalidation is a timer handle, not document state, so it is
+// kept outside the (serializable) store state.
+let revalidationTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelRevalidation(): void {
+  if (revalidationTimer !== null) {
+    clearTimeout(revalidationTimer)
+    revalidationTimer = null
+  }
+}
+
 function emptyVmGroups(): VmsByLoadOrder {
   return {
     PRE_LAUNCHED_VM: [],
@@ -76,9 +90,17 @@ export const useScenarioStore = defineStore('scenario', {
     doc: null as ScenarioDoc | null,
     activeVmId: -1 as VmId,
     dirty: false,
+    // Incremented by every document change; drops outdated validations.
     revision: 0,
+    // Incremented when a Board/Scenario file load starts, on reset and when
+    // the importing component unmounts. A load whose token is no longer
+    // current was superseded and drops its result. Edits do not touch it.
+    loadToken: 0,
     // Incremented only by real user edits; used to detect a stale save.
     userEditRevision: 0,
+    // Real edits made while the save pipeline owned the document. The
+    // editor is inert during a save; this is the store-level safety net.
+    editsDuringSave: 0,
     // True while the save pipeline owns the document.
     saving: false,
     // Board/Scenario file loads waiting for the engine worker.
@@ -119,10 +141,13 @@ export const useScenarioStore = defineStore('scenario', {
     },
   },
   actions: {
+    /** Supersede pending file loads and validations. */
     invalidate(): number {
+      this.loadToken++
       return ++this.revision
     },
     reset(): void {
+      cancelRevalidation()
       this.board = null
       this.schemas = null
       this.doc = null
@@ -130,6 +155,17 @@ export const useScenarioStore = defineStore('scenario', {
       this.dirty = false
       this.userEditRevision = 0
       this.nextVmUid = 1
+      this.loadToken++
+      this.revision++
+    },
+    /** Record a real user edit of the document. */
+    recordEdit(): void {
+      this.dirty = true
+      if (this.saving) {
+        this.editsDuringSave++
+      } else {
+        this.userEditRevision++
+      }
       this.revision++
     },
     correctCatSwitches(): void {
@@ -188,11 +224,7 @@ export const useScenarioStore = defineStore('scenario', {
         closMask,
       })
       syncVmReferences(this.doc)
-      this.dirty = true
-      if (!this.saving) {
-        this.userEditRevision++
-      }
-      this.revision++
+      this.recordEdit()
     },
     loadBoard(board: BoardInfo, schemas: FormSchemas): void {
       this.board = board
@@ -212,16 +244,25 @@ export const useScenarioStore = defineStore('scenario', {
       this.dirty = false
       this.userEditRevision = 0
       this.revision++
+      // Errors of the previous document must not appear on this one's tabs.
+      cancelRevalidation()
+      useValidationStore().clear()
     },
+    /**
+     * Load and parse a Board file. Returns null only when the load was
+     * superseded (another load, a reset, the importing component unmounted
+     * or a different file selected); edits made meanwhile do not cancel it.
+     */
     async loadBoardFromFile(
       path: string,
       isSelected: () => boolean = () => true
     ): Promise<LoadBoardResult | null> {
-      const revision = ++this.revision
+      const token = ++this.loadToken
+      const superseded = () => token !== this.loadToken || !isSelected()
       this.pendingLoads++
       try {
         const xml = await this.$platform.fs.readText(path)
-        if (revision !== this.revision || !isSelected()) {
+        if (superseded()) {
           return null
         }
         const structuralErrors = await this.$engine.validateBoardStructure({ xml })
@@ -229,12 +270,12 @@ export const useScenarioStore = defineStore('scenario', {
           throw new Error('The file has broken structure.')
         }
         const result = await this.$engine.loadBoard({ xml, path })
-        if (revision !== this.revision || !isSelected()) {
+        if (superseded()) {
           return null
         }
         return result
       } catch (error) {
-        if (revision !== this.revision || !isSelected()) {
+        if (superseded()) {
           return null
         }
         throw error
@@ -242,15 +283,17 @@ export const useScenarioStore = defineStore('scenario', {
         this.pendingLoads--
       }
     },
+    /** Load a Scenario file; null has the same meaning as for Boards. */
     async loadFromFile(
       path: string,
       isSelected: () => boolean = () => true
     ): Promise<ScenarioDoc | null> {
-      const revision = ++this.revision
+      const token = ++this.loadToken
+      const superseded = () => token !== this.loadToken || !isSelected()
       this.pendingLoads++
       try {
         const xml = await this.$platform.fs.readText(path)
-        if (revision !== this.revision || !isSelected()) {
+        if (superseded()) {
           return null
         }
         const structuralErrors = await this.$engine.validateScenarioStructure({ xml })
@@ -260,16 +303,18 @@ export const useScenarioStore = defineStore('scenario', {
               'If that file is used with ACRN 2.x, try upgrading it following the instructions at https://projectacrn.github.io/latest/tutorials/upgrading_configuration.html.\n'
           )
         }
-        if (revision !== this.revision || !isSelected()) {
+        if (superseded()) {
           return null
         }
         const result = await this.$engine.loadScenario({ xml })
-        if (revision !== this.revision || !isSelected()) {
+        if (superseded()) {
           return null
         }
+        // load() increments `revision`, which drops validations of the
+        // previous document.
         this.load(result)
       } catch (error) {
-        if (revision !== this.revision || !isSelected()) {
+        if (superseded()) {
           return null
         }
         throw error
@@ -363,11 +408,7 @@ export const useScenarioStore = defineStore('scenario', {
         }
       }
       this.updateActivePciSchema()
-      this.dirty = true
-      if (!this.saving) {
-        this.userEditRevision++
-      }
-      this.revision++
+      this.recordEdit()
     },
     update(vmId: VmId, data: ScenarioDoc): void {
       this.updateActiveForm(vmId, data)
@@ -401,11 +442,7 @@ export const useScenarioStore = defineStore('scenario', {
       if (!changed) {
         return
       }
-      this.dirty = true
-      if (!this.saving) {
-        this.userEditRevision++
-      }
-      this.revision++
+      this.recordEdit()
     },
     async addVm(loadOrder: string): Promise<VmId> {
       if (!this.doc) {
@@ -488,8 +525,28 @@ export const useScenarioStore = defineStore('scenario', {
         scenarioXml,
         doc: doc as ValidationScenario,
         isCurrent: () => revision === this.revision,
+        onOutdated: () => this.scheduleRevalidation(),
         validateScenario: (boardXml, xml) => this.$engine.validate({ boardXml, scenarioXml: xml }),
       })
+    },
+    /**
+     * Validate the current document once edits pause. Used when a running
+     * validation was dropped because the document changed under it; the
+     * errors on screen would otherwise stay those of an older state.
+     */
+    scheduleRevalidation(): void {
+      cancelRevalidation()
+      revalidationTimer = setTimeout(() => {
+        revalidationTimer = null
+        if (this.saving) {
+          // The save validates the document it writes; try again after it.
+          this.scheduleRevalidation()
+          return
+        }
+        this.validateCurrent().catch((error: unknown) => {
+          console.warn(`The Scenario could not be validated again: ${error}`)
+        })
+      }, REVALIDATION_DELAY_MS)
     },
     async save(workingFolder: string, vmNameError: string | false = false): Promise<SaveReport> {
       if (!this.doc || !this.board) {
@@ -497,6 +554,7 @@ export const useScenarioStore = defineStore('scenario', {
       }
       const revision = ++this.revision
       const userEditRevision = this.userEditRevision
+      const editsDuringSave = this.editsDuringSave
       const validation = useValidationStore()
       const editedDocument = this.doc
       let saveDocument: ScenarioDoc | null = null
@@ -535,6 +593,12 @@ export const useScenarioStore = defineStore('scenario', {
               // before it can replace the new document or write any file.
               if (this.doc !== editedDocument) {
                 throw new Error(WORKSPACE_CHANGED_MESSAGE)
+              }
+              // The XML sent to the engine predates an edit made since the
+              // save started. Replacing the document would silently drop
+              // that edit, so keep it and fail this save instead.
+              if (this.editsDuringSave !== editsDuringSave) {
+                throw new Error(STALE_SAVE_MESSAGE)
               }
               // populateDefaults returns a fresh document graph without
               // runtime uids. Keep the identity of VMs that survived the

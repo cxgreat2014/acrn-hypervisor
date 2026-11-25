@@ -3,6 +3,7 @@ import type {EnginePort} from '../../../src/engine/types'
 import type {PlatformPorts} from '../../../src/platform/types'
 import {setupTestServices} from '../helpers/services'
 import {useScenarioStore, WORKSPACE_CHANGED_MESSAGE} from '../../../src/stores/scenario'
+import {STALE_SAVE_MESSAGE} from '../../../src/domain/artifacts/pipeline'
 import type {ScenarioDoc} from '../../../src/engine/types'
 import type {CatRegionView, Policy} from '../../../src/domain/cat/model'
 
@@ -117,10 +118,11 @@ describe('scenario file loading', () => {
         expect(store.doc).toEqual(doc)
         expect(store.activeVmId).toBe(-1)
         expect(store.dirty).toBe(false)
-        expect(store.revision).toBe(2)
+        expect(store.loadToken).toBe(1)
+        expect(store.revision).toBe(1)
     })
 
-    it('discards a successful result after the scenario revision changes', async () => {
+    it('discards a successful result after the load is invalidated', async () => {
         const store = useScenarioStore()
         const pending = deferred<string>()
         vi.spyOn(platform.fs, 'readText').mockReturnValue(pending.promise)
@@ -129,16 +131,17 @@ describe('scenario file loading', () => {
         store.dirty = true
 
         const loading = store.loadFromFile('/work/stale.xml')
-        expect(store.invalidate()).toBe(2)
+        expect(store.invalidate()).toBe(1)
         pending.resolve('<scenario/>')
 
         await expect(loading).resolves.toBeNull()
         expect(store.doc).toEqual(current)
         expect(store.dirty).toBe(true)
-        expect(store.revision).toBe(2)
+        expect(store.loadToken).toBe(2)
+        expect(store.revision).toBe(1)
     })
 
-    it('suppresses a load failure after the scenario revision changes', async () => {
+    it('suppresses a load failure after the load is invalidated', async () => {
         const store = useScenarioStore()
         const pending = deferred<string>()
         vi.spyOn(platform.fs, 'readText').mockReturnValue(pending.promise)
@@ -151,7 +154,8 @@ describe('scenario file loading', () => {
 
         await expect(loading).resolves.toBeNull()
         expect(store.doc).toEqual(current)
-        expect(store.revision).toBe(2)
+        expect(store.loadToken).toBe(2)
+        expect(store.revision).toBe(1)
     })
 
     it('discards a loaded document when its workspace is no longer selected', async () => {
@@ -177,7 +181,8 @@ describe('scenario file loading', () => {
         await expect(store.loadFromFile('/work/broken.xml')).rejects.toBe(failure)
 
         expect(store.doc).toEqual(current)
-        expect(store.revision).toBe(1)
+        expect(store.loadToken).toBe(1)
+        expect(store.revision).toBe(0)
     })
 })
 
@@ -197,7 +202,8 @@ describe('board and scenario structure validation', () => {
         expect(engine.validateBoardStructure).toHaveBeenCalledWith({xml: '<board/>'})
         expect(engine.loadBoard).toHaveBeenCalledWith({xml: '<board/>', path: '/work/board.board.xml'})
         expect(store.board).toBeNull()
-        expect(store.revision).toBe(1)
+        expect(store.loadToken).toBe(1)
+        expect(store.revision).toBe(0)
     })
 
     it('preserves the exact board structure error', async () => {
@@ -373,6 +379,95 @@ describe('asynchronous engine results', () => {
         scenario.reject(new Error('read failed'))
         await expect(scenarioLoad).rejects.toThrow('read failed')
         expect(store.pendingLoads).toBe(0)
+    })
+
+    it('completes a Board import when the user edits a field while the engine loads it', async () => {
+        const store = useScenarioStore()
+        const result = {
+            scenarioJSONSchema: {HV: {}},
+            boardInfo: {name: 'b', content: '<b/>', CAT_INFO: [], BIOS_INFO: '', BASE_BOARD_INFO: ''},
+        }
+        const loaded = deferred<typeof result>()
+        vi.spyOn(platform.fs, 'readText').mockResolvedValue('<board/>')
+        engine.loadBoard = vi.fn(() => loaded.promise)
+        store.doc = {hv: {RELEASE: 'n'}, vm: []}
+
+        const loading = store.loadBoardFromFile('/work/x.board.xml')
+        await vi.waitFor(() => expect(engine.loadBoard).toHaveBeenCalled())
+        store.updateActiveForm(-1, {RELEASE: 'y'})
+        loaded.resolve(result)
+
+        await expect(loading).resolves.toBe(result)
+        expect(store.doc.hv).toEqual({RELEASE: 'y'})
+        expect(store.pendingLoads).toBe(0)
+    })
+
+    it('completes a Scenario import when the user edits a field while the file is read', async () => {
+        const store = useScenarioStore()
+        const read = deferred<string>()
+        vi.spyOn(platform.fs, 'readText').mockReturnValue(read.promise)
+        const imported = {hv: {RELEASE: 'n'}, vm: [{'@id': 0, name: 'IMPORTED'}]}
+        vi.spyOn(engine, 'loadScenario').mockReturnValue(imported)
+        store.doc = {hv: {RELEASE: 'n'}, vm: []}
+
+        const loading = store.loadFromFile('/work/scenario.xml')
+        store.updateActiveForm(-1, {RELEASE: 'y'})
+        read.resolve('<acrn-config/>')
+
+        await expect(loading).resolves.toEqual(imported)
+        expect(store.doc).toEqual(imported)
+        expect(store.dirty).toBe(false)
+    })
+
+    it('lets the newer of two overlapping Scenario imports win', async () => {
+        const store = useScenarioStore()
+        const first = deferred<string>()
+        const second = deferred<string>()
+        platform.fs.readText = vi.fn((path: string) =>
+            path === '/work/first.xml' ? first.promise : second.promise)
+        engine.loadScenario = vi.fn(({xml}: {xml: string}) => ({hv: {}, vm: [{'@id': 0, name: xml}]}))
+
+        const older = store.loadFromFile('/work/first.xml')
+        const newer = store.loadFromFile('/work/second.xml')
+        second.resolve('SECOND')
+        await expect(newer).resolves.toMatchObject({vm: [{name: 'SECOND'}]})
+        first.resolve('FIRST')
+
+        await expect(older).resolves.toBeNull()
+        expect(store.doc.vm[0].name).toBe('SECOND')
+    })
+
+    it('does not report success when the user edited the Scenario while it was saved', async () => {
+        const store = useScenarioStore()
+        const populated = deferred<any>()
+        engine.populateDefaults = vi.fn(() => populated.promise)
+        store.board = {name: 'b', content: '<board/>', CAT_INFO: []}
+        store.schemas = {HV: {}}
+        store.load({hv: {FEATURES: {RDT: {RDT_ENABLED: 'n'}}}, vm: [
+            {'@id': 0, name: 'VM0', load_order: 'PRE_LAUNCHED_VM', memory: {size: 1024}},
+        ]})
+        const edited = store.doc
+
+        const saving = store.save('/work/')
+        store.updateActiveForm(0, {...store.doc.vm[0], memory: {size: 4096}})
+        populated.resolve({xml: '<acrn-config/>', json: {'acrn-config': {
+            hv: {FEATURES: {RDT: {RDT_ENABLED: 'n'}}},
+            vm: [{'@id': 0, name: 'VM0', load_order: 'PRE_LAUNCHED_VM', memory: {size: 1024}}],
+        }}})
+        const report = await saving
+
+        // Either the save keeps the edit or it fails; it must never announce
+        // success for a snapshot that silently lost the edit.
+        expect(report.success).toBe(false)
+        expect(report.steps.find(step => step.id === 'populateDefaults')).toMatchObject({
+            status: 'failed',
+            detail: STALE_SAVE_MESSAGE,
+        })
+        expect(store.doc).toBe(edited)
+        expect(store.doc.vm[0].memory.size).toBe(4096)
+        expect(store.dirty).toBe(true)
+        expect(platform.fs.writeTextAtomic).not.toHaveBeenCalled()
+        expect(store.saving).toBe(false)
     })
 
     it('drops a save whose workspace was reset before the engine populated defaults', async () => {

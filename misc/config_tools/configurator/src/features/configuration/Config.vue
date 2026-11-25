@@ -70,7 +70,14 @@
         </div>
       </template>
 
-      <div v-if="scenarioHaveData" :class="{ 'config-editor-saving': saving }" :aria-busy="saving">
+      <!-- inert keeps pointer and keyboard focus out of the editor while the
+           save pipeline owns the document; null removes the attribute. -->
+      <div
+        v-if="scenarioHaveData"
+        :class="{ 'config-editor-saving': saving }"
+        :aria-busy="saving"
+        :inert="saving || null"
+      >
         <div class="p-4">
           <TabBox
             :scenario="scenario"

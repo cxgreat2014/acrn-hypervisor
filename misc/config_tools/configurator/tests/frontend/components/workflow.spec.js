@@ -55,6 +55,35 @@ describe('configuration workflow components', () => {
         expect(wrapper.emitted('boardUpdate')[0][0].name).toBe('generic_board.board.xml')
     })
 
+    it('drops a Board read that finishes after the configuration closed', async () => {
+        vi.stubGlobal('alert', vi.fn())
+        vi.spyOn(platform.fs, 'list').mockResolvedValue([])
+        vi.spyOn(platform.history, 'get').mockResolvedValue(['/fixtures/generic_board.xml'])
+        let finishRead
+        vi.spyOn(platform.fs, 'readText').mockReturnValue(new Promise(resolve => {
+            finishRead = resolve
+        }))
+        vi.spyOn(engine, 'loadBoard').mockReturnValue({
+            scenarioJSONSchema: {HV: {}},
+            boardInfo: {name: 'generic_board.board.xml', content: '<board/>'}
+        })
+        const writeFile = vi.spyOn(platform.fs, 'writeTextAtomic').mockResolvedValue()
+
+        const wrapper = shallowMount(Board, {
+            props: {WorkingFolder: '/work/', board: {}, schemas: {}},
+            global: serviceGlobals(services, {stubs: {NewBoard: true}})
+        })
+        await flushPromises()
+        await wrapper.get('button').trigger('click')
+        wrapper.unmount()
+        finishRead('<board/>')
+        await flushPromises()
+
+        expect(engine.loadBoard).not.toHaveBeenCalled()
+        expect(writeFile).not.toHaveBeenCalled()
+        expect(wrapper.emitted('boardUpdate')).toBeUndefined()
+    })
+
     it('approves a new folder and opens the expected route state', async () => {
         vi.spyOn(platform.fs, 'list').mockResolvedValue([])
         const approve = vi.spyOn(platform.fs, 'approveWorkingFolder')

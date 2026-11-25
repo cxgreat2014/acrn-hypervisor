@@ -4272,6 +4272,64 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         assert.ok(outcome.home.length > 0)
     })
 
+    test('completes a Scenario import while the user edits a field during the load', async () => {
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'nuc11tnbi5' && item.scenario === 'shared_launch_6user_vm')
+        const replacement = bundledFixtures.find(item =>
+            item.board === 'nuc11tnbi5' && item.scenario === 'partitioned')
+        await stageFixture(temporaryRoot, historyDirectory, fixture)
+        await backToWelcome(driver)
+        await openWorkingFolder(driver)
+        await mockNativeDialogs(driver, {open: replacement.scenarioPath, confirm: true})
+        await installDelayedReads(driver, [replacement.scenarioPath], 3000)
+        try {
+            await selectVMTab(driver, 'POST_STD_VM1')
+            await expandAccordion(driver, '2. Create new or import an existing scenario')
+            await clickByText(driver, 'a', 'Browse for scenario file')
+            await waitUntil(async () => await driver.executeScript(`
+                return Array.from(document.querySelectorAll('select.form-select'))
+                    .some(select => select.value === arguments[0]);
+            `, [replacement.scenarioPath]), {message: 'the replacement Scenario to be selected'})
+            await clickByText(driver, 'button', 'Import Scenario')
+            await waitUntil(async () =>
+                (await driver.findElements('#my-modal.show')).length === 1, {
+                message: 'the Scenario overwrite dialog'
+            })
+            await closeVisibleModal(driver)
+            await waitUntil(async () => await driver.executeScript(
+                'return window.__e2eSlowReadsStarted.includes(arguments[0])',
+                [replacement.scenarioPath]), {message: 'the delayed Scenario read to start'})
+
+            // The loading overlay lets input through; an edit made now used
+            // to cancel the import without any message.
+            await setNamedFormValue(driver, 'VM name', 'EDITED_DURING_LOAD')
+            await waitUntil(async () => (await currentScenarioData(driver))
+                .vm.some(vm => vm.name === 'EDITED_DURING_LOAD'), {
+                message: 'the edit to reach the Scenario before the import finishes'
+            })
+            assert.equal(await driver.executeScript(
+                'return window.__e2eSlowReadsCompleted.includes(arguments[0])',
+                [replacement.scenarioPath]), false, 'the edit must happen during the load')
+
+            const alerts = await waitUntil(async () => {
+                const current = await driver.executeScript('return window.__e2eAlerts')
+                return current.some(message => message.includes('loaded success!')) && current
+            }, {timeout: 60000, message: 'the Scenario import success message'})
+            assert.ok(alerts.some(message => message.includes(replacement.scenarioPath)),
+                JSON.stringify(alerts))
+            const loaded = await currentScenarioData(driver)
+            assert.equal(loaded.vm.length, 2, 'the partitioned Scenario must replace the edited one')
+            assert.ok(!loaded.vm.some(vm => vm.name === 'EDITED_DURING_LOAD'))
+        } catch (error) {
+            preserveTemporaryRoot = true
+            await driver.screenshot(path.join(artifacts, 'edit-during-import-regression.png')).catch(() => {})
+            throw error
+        } finally {
+            await restoreDelayedReads(driver)
+            await restoreNativeDialogs(driver)
+        }
+    })
+
     test('keeps the page responsive behind the save overlay while the worker saves', async () => {
         const fixture = bundledFixtures.find(item =>
             item.board === 'nuc11tnbi5' && item.scenario === 'shared')
@@ -4298,11 +4356,18 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             const state = await driver.executeScript(`
                 const overlay = document.querySelector('.engine-busy-overlay');
                 const pinia = document.querySelector('#app').__vue_app__.config.globalProperties.$pinia;
+                // Keyboard focus must not reach the editor either: an inert
+                // subtree refuses focus().
+                const editor = document.querySelector('[aria-busy="true"]');
+                const field = editor && editor.querySelector('input, select, textarea');
+                if (field) field.focus();
                 return {
                     overlay: Boolean(overlay),
                     blocking: Boolean(overlay) && getComputedStyle(overlay).pointerEvents !== 'none',
                     message: overlay ? overlay.textContent.trim() : '',
                     saving: pinia.state.value.scenario.saving,
+                    inert: Boolean(editor && editor.inert),
+                    focusBlocked: Boolean(field) && document.activeElement !== field,
                     result: document.querySelectorAll('.modal.show').length > 0,
                 };
             `)
@@ -4325,6 +4390,8 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             `the page must answer while the save runs: ${JSON.stringify(busyProbes)}`)
         assert.ok(busyProbes.every(probe => probe.blocking),
             'the save overlay must block pointer input to the editor')
+        assert.ok(busyProbes.every(probe => probe.inert && probe.focusBlocked),
+            `the editor must be inert and refuse focus while saving: ${JSON.stringify(busyProbes)}`)
         assert.equal(busyProbes[0].message, 'Saving the scenario and generating configuration files…')
         assert.ok(slowestProbeMs < 1000,
             `page probes must not wait for the engine: ${JSON.stringify(busyProbes)}`)

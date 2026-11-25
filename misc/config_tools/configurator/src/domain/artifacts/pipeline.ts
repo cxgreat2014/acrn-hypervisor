@@ -60,7 +60,7 @@ export interface SavePipelineDependencies {
   isStale?(): boolean
 }
 
-const STALE_SAVE_MESSAGE =
+export const STALE_SAVE_MESSAGE =
   'The Scenario changed while it was being saved. Save again to persist the latest edits.'
 
 function assertNotStale(dependencies: SavePipelineDependencies): void {
