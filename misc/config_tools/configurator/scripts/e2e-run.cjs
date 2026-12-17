@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Run the WebDriver suites, retrying a suite file once only when the browser
- * driver lost its session. Long WebKit runs occasionally report
- * "invalid session id" without a product failure. Real assertion failures are
- * reported immediately so the retry cannot hide a regression.
+ * Run the WebDriver suites, retrying a suite file once only when every failed
+ * test lost its WebDriver session (see e2e-retry.cjs). Long WebKit runs
+ * occasionally report "invalid session id" without a product failure. A run
+ * with any other failure is not retried, and those tests are listed, so the
+ * retry cannot hide a regression.
  *
  * With several test files (test:e2e:serial) each file runs in its own
  * `node --test` process, one after another, and only a file whose session was
@@ -21,10 +22,10 @@ const {
   checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
   stopAllDisplays,
 } = require('./e2e-display.cjs')
+const {retryDecision, tapFailures} = require('./e2e-retry.cjs')
 
 const attempts = 2
 const args = process.argv.slice(2)
-const SESSION_LOSS = /invalid session id|session deleted|no such session|session not created/i
 const options = args.filter(arg => arg.startsWith('-'))
 const files = args.filter(arg => !arg.startsWith('-'))
 
@@ -96,8 +97,12 @@ async function runFile(file) {
     if (result.status === 0 && !failedTests) {
       return 0
     }
-    if (!SESSION_LOSS.test(output)) {
+    const decision = retryDecision(tapFailures(result.stdout), output)
+    if (!decision.retry) {
       console.error('E2E failed without a lost WebDriver session; not retrying.')
+      if (decision.realFailures.length > 0) {
+        console.error(`Real failures: ${decision.realFailures.join('; ')}`)
+      }
       return result.status || 1
     }
     if (attempt < attempts) {

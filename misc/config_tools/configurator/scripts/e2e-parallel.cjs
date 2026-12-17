@@ -35,6 +35,7 @@ const {
     checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
     stopAllDisplays,
 } = require('./e2e-display.cjs')
+const {retryDecision, tapFailures} = require('./e2e-retry.cjs')
 
 const packageRoot = path.resolve(__dirname, '..')
 const e2eDir = path.join(packageRoot, 'coverage', 'e2e')
@@ -61,7 +62,6 @@ const shardCount = platformWindows
     : Math.max(1, Math.min(8, Number.isFinite(requestedShards)
         ? requestedShards
         : DEFAULT_SHARDS))
-const SESSION_LOSS = /invalid session id|session deleted|no such session|session not created/i
 // Weight of a test the timings file knows by name but has no duration for.
 const DEFAULT_TEST_MS = 5000
 // Printed by the suites when a WebDriver click failed and was replaced by a
@@ -307,14 +307,29 @@ function failed(result) {
         /^not ok \d/m.test(result.output) || summary.pass === 0
 }
 
+// Failed tests of one run: from the JSON reporter when it wrote results,
+// otherwise from the TAP output.
+function failedTests(result) {
+    if (result.tests) {
+        return result.tests
+            .filter(test => test.status === 'fail')
+            .map(test => ({name: test.name, error: test.error || ''}))
+    }
+    return tapFailures(result.output)
+}
+
 async function runWithRetry(job) {
     const first = await runOnce(job, 1)
-    if (!failed(first) || !SESSION_LOSS.test(first.output)) {
-        return {...first, attempts: [first]}
+    if (!failed(first)) {
+        return {...first, attempts: [first], realFailures: []}
+    }
+    const decision = retryDecision(failedTests(first), first.output)
+    if (!decision.retry) {
+        return {...first, attempts: [first], realFailures: decision.realFailures}
     }
     console.error(`${job.label}: WebDriver session was lost; retrying this worker once.`)
     const second = await runOnce(job, 2)
-    return {...second, attempts: [first, second]}
+    return {...second, attempts: [first, second], realFailures: []}
 }
 
 /**
@@ -418,6 +433,7 @@ function printSummary(results, wall, problems) {
             end: result.ended,
             busy: result.attempts.reduce((sum, item) => sum + item.ended - item.started, 0),
             clickFallbacks: result.attempts.reduce((sum, item) => sum + item.clickFallbacks, 0),
+            realFailures: result.realFailures,
         }
     })
     console.log('')
@@ -450,6 +466,10 @@ function printSummary(results, wall, problems) {
     console.log(retried.length === 0
         ? '  retries: none'
         : `  retries: ${retried.map(result => `${result.job.label} (WebDriver session lost)`).join(', ')}`)
+    for (const result of results.filter(item => item.realFailures.length > 0)) {
+        console.error(`  real failures in first attempt of ${result.job.label}: ` +
+            result.realFailures.join('; '))
+    }
     for (const problem of problems) {
         console.error(`  test split: ${problem}`)
     }
