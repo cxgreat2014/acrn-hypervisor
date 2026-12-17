@@ -119,7 +119,8 @@ configurator:
 	@if [ -x "$(YARN_BIN)" ] && [ -x "$(CARGO_BIN)" ]; then \
 	  python3 misc/packaging/gen_acrn_deb.py configurator $(ROOT_OUT) --version=$(FULL_VERSION); \
 	else \
-	  echo -e "'yarn' or 'cargo' utility is not available. Unable to create Debian package for configurator."; \
+	  echo -e "'yarn' or 'cargo' utility is not available. Unable to create Debian package for configurator." >&2; \
+	  exit 1; \
 	fi
 
 hypervisor:

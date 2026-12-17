@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -134,6 +135,17 @@ class WorkflowPinTests(unittest.TestCase):
         tail = source[index:index + 200]
         self.assertIn('sys.exit(1)', tail,
                       'a missing Configurator .deb must exit non-zero')
+
+    def test_configurator_target_fails_without_yarn_or_cargo(self):
+        # Without the tools the target cannot build a package, so make must
+        # not report success with no .deb in build/.
+        result = subprocess.run(
+            ['make', '-s', '-C', str(REPOSITORY_ROOT), 'configurator',
+             'YARN_BIN=/nonexistent/yarn', 'CARGO_BIN=/nonexistent/cargo'],
+            capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("'yarn' or 'cargo' utility is not available",
+                      result.stdout + result.stderr)
 
     def test_clean_removes_multiple_log_files(self):
         spec = importlib.util.spec_from_file_location('gen_acrn_deb', GEN_DEB)
