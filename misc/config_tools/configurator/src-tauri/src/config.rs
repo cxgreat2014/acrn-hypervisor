@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CommandError, CommandResult};
 use crate::fsutil::write_file;
+use crate::scopes::paths_equal;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 #[repr(u16)]
@@ -41,6 +41,21 @@ impl ConfigData {
 
     fn deserialize(config_json: &str) -> CommandResult<Self> {
         Ok(serde_json::from_str(config_json)?)
+    }
+}
+
+fn is_separator(c: char) -> bool {
+    c == '/' || c == std::path::MAIN_SEPARATOR
+}
+
+/// Strip trailing separators, but keep a path made only of separators (a
+/// filesystem root) as it is.
+fn trim_trailing_separators(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(is_separator);
+    if trimmed.is_empty() {
+        path
+    } else {
+        trimmed
     }
 }
 
@@ -147,15 +162,29 @@ impl UserConfig {
         })
     }
 
+    /// Record a path as the most recent entry of its history and drop older
+    /// entries that name the same path. Working folders are stored with one
+    /// trailing separator, the form the welcome page selects, so the bare
+    /// canonical path that approve_workspace records and the separator form
+    /// the frontend records do not appear twice.
     pub fn add_history(&mut self, history_type: HistoryType, history_path: &Path) {
-        let path_string = history_path.to_string_lossy().into_owned();
+        let mut path_string = history_path.to_string_lossy().into_owned();
+        if let HistoryType::WorkingFolder = history_type {
+            let base = trim_trailing_separators(&path_string);
+            path_string = if base.ends_with(is_separator) {
+                base.to_string()
+            } else {
+                format!("{base}{}", std::path::MAIN_SEPARATOR)
+            };
+        }
+        let key = PathBuf::from(trim_trailing_separators(&path_string));
         let history = match history_type {
             HistoryType::WorkingFolder => &mut self.config_data.history.working_folder,
             HistoryType::Board => &mut self.config_data.history.board_file,
             HistoryType::Scenario => &mut self.config_data.history.scenario_file,
         };
+        history.retain(|entry| !paths_equal(Path::new(trim_trailing_separators(entry)), &key));
         history.insert(0, path_string);
-        *history = history.clone().into_iter().unique().collect();
     }
 
     pub fn get_history(&self, history_type: HistoryType) -> &[String] {
@@ -251,5 +280,34 @@ mod tests {
         );
         assert!(config.get_history(HistoryType::WorkingFolder).is_empty());
         assert!(config.get_history(HistoryType::Scenario).is_empty());
+    }
+
+    #[test]
+    fn working_folder_history_keeps_one_entry_per_folder() {
+        let mut config = UserConfig {
+            config_write_enable: true,
+            config_path: PathBuf::new(),
+            config_data: ConfigData::default(),
+        };
+        let separator = std::path::MAIN_SEPARATOR;
+        let folder = std::env::temp_dir().join("acrn-work");
+        let bare = folder.to_string_lossy().into_owned();
+        let with_separator = format!("{bare}{separator}");
+
+        config.add_history(HistoryType::WorkingFolder, Path::new(&bare));
+        config.add_history(HistoryType::WorkingFolder, Path::new(&with_separator));
+        assert_eq!(
+            config.get_history(HistoryType::WorkingFolder),
+            std::slice::from_ref(&with_separator)
+        );
+
+        // approve_workspace records the bare canonical path after the welcome
+        // page recorded the separator form: still one entry, still the form
+        // the welcome page selects.
+        config.add_history(HistoryType::WorkingFolder, Path::new(&bare));
+        assert_eq!(
+            config.get_history(HistoryType::WorkingFolder),
+            &[with_separator]
+        );
     }
 }
