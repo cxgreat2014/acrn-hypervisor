@@ -10,8 +10,8 @@
   are deliberately not done. 36 of the 40 findings of the 2026-11-24 audit are
   fixed and 4 are deferred (Remaining Work). Every local gate, including both
   coverage gates, passes on `b5b709c1b`, and a fresh checkout builds the
-  `.deb` (section 8). CI passes on the fork at `0b8edfc73`
-  (run 50100168997): the Linux packages; on a GitHub Windows Server 2022
+  `.deb` (section 8). CI passes on the fork at `8ab6a10ab`
+  (run 50116112371): the Linux packages; on a GitHub Windows Server 2022
   runner the installers, the WebView2 E2E suite and both installer smoke
   tests; and on a clean GitHub Windows 11 runner an install of the same
   installers. The suite and an NSIS install also pass on a Windows 11 PC
@@ -442,11 +442,17 @@ in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
      prints the spec reporter even when its output is piped, which left the
      runner without failed tests to classify (TQ-2 follow-up).
 
-   - `0b8edfc73`: a third job installs the uploaded installers on the GitHub
-     Windows 11 runner.
+   - `0b8edfc73`, `9a57678f8`: a third job installs the uploaded installers on
+     the GitHub Windows 11 runner and publishes the host's Windows edition and
+     each window title as notice annotations.
+   - `8ab6a10ab`: the frontend builds without warnings. The project's
+     stylesheets load Sass with `@use` instead of `@import`, Bootstrap 5's own
+     deprecation warnings are silenced as dependency warnings, and the chunk
+     size limit is set for a desktop bundle. The generated CSS is unchanged
+     except for the position of Bootstrap's licence comment.
 
-   [Run 50100168997](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50100168997)
-   on `0b8edfc73` passed every step of all three jobs.
+   [Run 50116112371](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50116112371)
+   on `8ab6a10ab` passed every step of all three jobs.
 3. **Real Windows verification (done).**
    - CI, GitHub Windows 11 runner (`windows-11-arm`, a clean VM): the MSI and
      NSIS installers built by the same run were downloaded, installed,
@@ -790,11 +796,12 @@ virtual environment active, clean tree.
 | `make configurator` | `0bbd99ca1` | 87 s; `.deb` 13,942,452 bytes with a description and `/usr/share/doc/acrn-configurator/{copyright,THIRD-PARTY-NOTICES}` |
 | Fresh checkout | `0bbd99ca1` | `git clone`, new venv and empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, README steps: first `make configurator` passed; 464 s from clone to `.deb` (13,943,364 bytes); generated `scenario.json` and `allchecks.xsd` identical to the main tree |
 
-| CI, Linux packages job | `132eb867c` | Run 50090232363: unit, lint, typecheck, Rust, Python and engine tests; `make configurator`, RPM and AppImage built and verified |
-| CI, Windows installers job (Windows Server 2022) | `132eb867c` | Run 50090232363: the same test steps, MSI and NSIS built, WebView2 E2E suite 7/7, both installers installed, launched and uninstalled |
+| Final local run: `yarn build:e2e && yarn build:web && yarn test:e2e`, `yarn test`, `tests/python` | `8ab6a10ab` | E2E 98/98 (native 41 + 45, browser 12), no retries, `realFailures` empty; both builds print no warning; Vitest 49 files, 412 tests; `tests/python` 64 OK |
+| CI, Linux packages job | `8ab6a10ab` | Run 50116112371: unit, lint, typecheck, Rust, Python and engine tests; `make configurator`, RPM and AppImage built and verified |
+| CI, Windows installers job (Windows Server 2022) | `8ab6a10ab` | Run 50116112371: the same test steps, MSI and NSIS built, WebView2 E2E suite 7/7, both installers installed, launched and uninstalled |
 | Windows suite on a Windows 11 PC (build 26300, Node 24.14.0) | `132eb867c` (binary built from `ab4c0e5d2`; no Rust or frontend change since) | 7/7 from the normal temporary folder and from an 8.3 short path; real `config.json` unchanged |
 | NSIS install on the same PC | `4ebd879e5` (same Rust and frontend code) | Silent install, 15 s run with window and WebView2 process, silent uninstall; files and registry entry removed |
-| CI, Windows 11 installer check (`windows-11-arm`) | `0b8edfc73` | Run 50100168997: the MSI and NSIS installers of the same run installed, launched with their window and uninstalled |
+| CI, Windows 11 installer check (`windows-11-arm`) | `8ab6a10ab` | Run 50116112371: the MSI and NSIS installers of the same run installed, launched with their window and uninstalled |
 
 ## 9. Explicit Non-Goals
 
