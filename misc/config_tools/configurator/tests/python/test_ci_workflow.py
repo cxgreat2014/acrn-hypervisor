@@ -57,6 +57,19 @@ class WorkflowPinTests(unittest.TestCase):
         step = workflow.rindex('- name: Run Windows WebView2 end-to-end tests', 0, suite)
         self.assertIn('yarn build:e2e', workflow[step:suite])
 
+    def test_ci_installers_are_installed_on_windows_11(self):
+        # The build job tests its installers on Windows Server; a second job
+        # installs the same uploaded artifact on a clean Windows 11 runner.
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        job = workflow[workflow.index('\n  windows-11-install:'):]
+        self.assertIn('needs: build', job)
+        self.assertIn('runs-on: windows-11-arm', job)
+        self.assertIn('timeout-minutes:', job)
+        self.assertRegex(job, r'actions/download-artifact@[0-9a-f]{40}')
+        self.assertIn('name: configurator-windows', job)
+        for text in ['msiexec.exe', "'/S'", 'uninstall.exe']:
+            self.assertIn(text, job)
+
     def test_build_job_has_a_timeout(self):
         self.assertIn('timeout-minutes:', WORKFLOW.read_text(encoding='utf-8'))
 
