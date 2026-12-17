@@ -503,7 +503,7 @@ Install the Linux drivers and the virtual display with:
 
 ```bash
 sudo apt-get install -y webkit2gtk-driver xvfb openbox
-cargo install tauri-driver --locked
+cargo install tauri-driver --version 2.1.0 --locked
 ```
 
 On Windows, install the WebView2 Evergreen Runtime and the Edge WebDriver

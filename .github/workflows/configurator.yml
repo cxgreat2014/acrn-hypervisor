@@ -221,7 +221,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          cargo install tauri-driver --locked
+          # 2.2.0 needs Rust 1.92; the toolchain above is 1.90.0.
+          cargo install tauri-driver --version 2.1.0 --locked
           "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
           $webviewRoot = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"

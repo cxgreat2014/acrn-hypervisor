@@ -38,6 +38,16 @@ class WorkflowPinTests(unittest.TestCase):
                 f'Action is not pinned to a commit SHA: {line}',
             )
 
+    def test_tauri_driver_install_is_pinned(self):
+        # An unpinned "cargo install" takes the newest release, which can
+        # require a newer Rust than the toolchain the workflow pins.
+        installs = [line.strip() for line in WORKFLOW.read_text(encoding='utf-8').splitlines()
+                    if 'cargo install tauri-driver' in line]
+        self.assertGreater(len(installs), 0)
+        for line in installs:
+            self.assertRegex(line, r'--version \d+\.\d+\.\d+\b', line)
+            self.assertIn('--locked', line)
+
     def test_build_job_has_a_timeout(self):
         self.assertIn('timeout-minutes:', WORKFLOW.read_text(encoding='utf-8'))
 
