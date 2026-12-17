@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <form class="">
     <b class="py-2" style="letter-spacing: 0.49px">Start a new configuration</b>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { defineStore } from 'pinia'
 import { convertScenarioToXML, newVM } from '../domain/scenario'
 import { runSavePipeline, STALE_SAVE_MESSAGE } from '../domain/artifacts/pipeline'

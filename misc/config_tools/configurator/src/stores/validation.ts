@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { defineStore } from 'pinia'
 import { mapErrors } from '../domain/validation/mapErrors'
 import type {

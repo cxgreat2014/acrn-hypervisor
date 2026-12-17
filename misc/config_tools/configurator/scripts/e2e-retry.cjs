@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * Decide whether a failed WebDriver run may be retried.
  *

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import Welcome from './features/welcome/Welcome.vue'
 import Config from './features/configuration/Config.vue'
 

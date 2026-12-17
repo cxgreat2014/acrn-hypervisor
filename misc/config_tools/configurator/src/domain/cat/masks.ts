@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 function count(source: string, target: string): number {
   return (source.match(new RegExp(target, 'g')) || []).length
 }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import _ from 'lodash'
 
 export default class JSON2XML {

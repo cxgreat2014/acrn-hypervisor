@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * Normalize Istanbul coverage locations so maps produced by different
  * instrumenters can be merged without double counting.

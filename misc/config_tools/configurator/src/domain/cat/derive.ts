@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import _ from 'lodash'
 import { hexToRange, rangeToHex } from './masks'
 import type {

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { defineStore } from 'pinia'
 import { getPathSeparator, type PathSeparator } from '../platform/path'
 import type { HistoryType } from '../platform/types'

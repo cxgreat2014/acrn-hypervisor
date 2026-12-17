@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { newVM } from '@/domain/scenario/vm'
 
 export function createNewScenario(pre: number, service: number, post: number): Record<string, any> {

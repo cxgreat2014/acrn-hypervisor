@@ -164,6 +164,32 @@ class WorkflowPinTests(unittest.TestCase):
             self.assertTrue((root / 'keep.txt').exists())
 
 
+LICENSED_SOURCE_DIRECTORIES = ['src', 'src-tauri/src', 'scripts', 'engine/python/src']
+LICENSED_SOURCE_SUFFIXES = {'.py', '.rs', '.ts', '.vue', '.js', '.cjs', '.mjs'}
+
+
+class LicenseTests(unittest.TestCase):
+    def test_sources_carry_an_spdx_identifier(self):
+        missing = []
+        for directory in LICENSED_SOURCE_DIRECTORIES:
+            for source in sorted((CONFIGURATOR_ROOT / directory).rglob('*')):
+                if source.suffix not in LICENSED_SOURCE_SUFFIXES or not source.is_file():
+                    continue
+                head = source.read_text(encoding='utf-8').splitlines()[:5]
+                if not any('SPDX-License-Identifier: BSD-3-Clause' in line for line in head):
+                    missing.append(str(source.relative_to(CONFIGURATOR_ROOT)))
+        self.assertEqual(missing, [], 'sources without an SPDX header')
+
+    def test_cargo_license_is_an_spdx_expression(self):
+        cargo = CARGO_TOML.read_text(encoding='utf-8')
+        self.assertRegex(cargo, r'(?m)^license = "BSD-3-Clause"$')
+
+    def test_engine_distribution_ships_the_license_text(self):
+        engine = CONFIGURATOR_ROOT / 'engine' / 'python'
+        self.assertTrue((engine / 'LICENSE').is_file(),
+                        'setuptools includes LICENSE in the wheel automatically')
+
+
 class NativeSurfaceTests(unittest.TestCase):
     def test_content_security_policy_is_configured(self):
         config = json.loads(TAURI_CONFIG.read_text(encoding='utf-8'))

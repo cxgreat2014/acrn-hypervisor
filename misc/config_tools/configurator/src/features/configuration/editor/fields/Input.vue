@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="virtio_inputs" v-if="defaultVal && defaultVal.length > 0">
     <div class="virtio_input" v-for="(input, index) in defaultVal" :key="index">

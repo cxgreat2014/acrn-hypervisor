@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="pt-3">
     <p class="text-center text-secondary">

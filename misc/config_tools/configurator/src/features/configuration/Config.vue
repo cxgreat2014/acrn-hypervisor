@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <Banner>
     <div class="ms-4 ps-3 py-4 text-white d-flex align-items-center">

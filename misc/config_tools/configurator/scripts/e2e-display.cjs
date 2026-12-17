@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * Private virtual displays for the Linux E2E suites.
  *

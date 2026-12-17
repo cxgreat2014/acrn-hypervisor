@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import type { CacheAllocation, CacheRegion, CatView, ClosMaskEdit, Policy } from './model'
 
 export function buildCacheRegion(view: CatView | null): CacheRegion | null {

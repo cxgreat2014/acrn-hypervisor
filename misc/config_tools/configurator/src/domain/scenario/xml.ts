@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import JSON2XML from '@/lib/json2xml.js'
 import { prepareScenarioForXml } from '@/domain/references/uid'
 

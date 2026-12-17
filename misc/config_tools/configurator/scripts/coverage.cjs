@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * Merge Vitest coverage with the already source-mapped E2E coverage and
  * enforce the combined unit + E2E gate.

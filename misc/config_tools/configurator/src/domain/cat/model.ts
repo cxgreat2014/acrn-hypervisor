@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 export type PolicyType = 'Unified' | 'Code' | 'Data'
 export type SwitchValue = 'y' | 'n'
 export type CatSwitchName = 'RDT_ENABLED' | 'CDP_ENABLED' | 'VCAT_ENABLED'

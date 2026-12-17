@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import type { ConfirmDialogOptions, OpenDialogOptions } from '@tauri-apps/plugin-dialog'
 import { joinPath } from './path'
 import type {

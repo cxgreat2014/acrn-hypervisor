@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <nav class="navbar navbar-expand navbar-dark bg-navbar" data-tauri-drag-region="true">
     <div data-tauri-drag-region="true" class="container-fluid">

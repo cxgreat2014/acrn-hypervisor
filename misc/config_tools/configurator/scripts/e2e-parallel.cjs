@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * Run the E2E suites with independently isolated workers.
  *

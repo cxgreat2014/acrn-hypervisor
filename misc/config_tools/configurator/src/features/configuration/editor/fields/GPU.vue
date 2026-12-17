@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div><br /><b>Virtio GPU device</b></div>
   <div><br /><span v-html="this.GPUDescription" style="color: rgb(153, 153, 153)"></span></div>

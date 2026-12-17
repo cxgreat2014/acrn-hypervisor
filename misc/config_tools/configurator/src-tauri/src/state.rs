@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 use std::sync::Mutex;
 
 use crate::config::UserConfig;

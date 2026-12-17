@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { VM_NAME_REFERENCES, parseReferencePath } from './graph'
 import type { RefRule } from './graph'
 

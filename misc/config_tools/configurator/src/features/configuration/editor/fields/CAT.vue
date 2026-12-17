@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="py-3">
     <b>Memory Isolation for Performance</b>

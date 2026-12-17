@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="virtio_networks" v-if="defaultVal && defaultVal.length > 0">
     <div class="virtio_network" v-for="(network, index) in defaultVal" :key="index">

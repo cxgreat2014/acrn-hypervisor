@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="VUART_SETTINGS" v-if="defaultVal && defaultVal.length > 0">
     <div class="VUART_SETTING" v-for="(VUARTConn, index) in defaultVal" :key="index">

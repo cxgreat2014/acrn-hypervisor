@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
 """Install and clean the Configurator's generated third-party assets.
 
 Install state lives in build/third-party-state/ under the project root rather

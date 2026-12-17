@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 use std::fs::{self, File};
 use std::io::prelude::*;
 use std::path::PathBuf;

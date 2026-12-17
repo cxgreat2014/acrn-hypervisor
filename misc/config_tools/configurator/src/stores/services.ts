@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { markRaw } from 'vue'
 import type { PiniaPlugin } from 'pinia'
 import type { EnginePort } from '../engine/types'

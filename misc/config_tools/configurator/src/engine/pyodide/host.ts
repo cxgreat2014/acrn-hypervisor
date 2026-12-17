@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { ENGINE_READY_ID } from './protocol'
 import type {
   EngineCoverageMessage,

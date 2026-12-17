@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="p-2 w-100 d-flex align-items-center TabBox">
     <div

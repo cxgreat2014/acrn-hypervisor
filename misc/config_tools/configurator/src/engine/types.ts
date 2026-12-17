@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 export type ScenarioDoc = Record<string, any>
 
 export interface XmlRequest {

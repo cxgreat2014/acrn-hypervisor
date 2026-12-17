@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * Run the WebDriver suites, retrying a suite file once only when every failed
  * test lost its WebDriver session (see e2e-retry.cjs). Long WebKit runs

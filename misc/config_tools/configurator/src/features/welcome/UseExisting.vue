@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="py-3 py-sm-0 px-3" style="width: 100%">
     <form class="">

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="cpu_affinity" style="border: 1px solid gray; background: #f5f5f5; padding: 1rem">
     <b>{{ uiOptions.title }}</b>

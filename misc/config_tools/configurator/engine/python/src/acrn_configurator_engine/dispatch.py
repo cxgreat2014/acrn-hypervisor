@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Single request dispatcher for the ACRN Configurator engine."""
 
 import json

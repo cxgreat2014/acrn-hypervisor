@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import type { PyodideRuntime } from './host'
 
 export default async function bootstrapPyodide(): Promise<PyodideRuntime> {

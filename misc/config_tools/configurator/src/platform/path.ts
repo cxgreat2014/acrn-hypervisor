@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 export type PathSeparator = '/' | '\\'
 
 export function joinPath(...parts: string[]): string {

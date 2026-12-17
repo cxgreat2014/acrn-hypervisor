@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="px-3 py-2 row">
     <div class="border-end-sm py-1 col-sm">

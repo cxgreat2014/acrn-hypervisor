@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 type ScenarioDoc = Record<string, any>
 type MaybePromise<T> = T | Promise<T>
 

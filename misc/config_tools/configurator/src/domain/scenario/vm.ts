@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 export function newVM(vmid: number, load_order: string, uid = vmid): Record<string, any> {
   const newVMData: Record<string, any> = {
     '@id': vmid,

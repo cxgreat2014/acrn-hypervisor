@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 export type ReferenceRemoval = 'drop-entry' | 'drop-connection'
 export type ReferencePruning = 'fewer-than-2-siblings'
 

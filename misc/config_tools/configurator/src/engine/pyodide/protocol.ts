@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 import { EngineError } from '../types'
 import type { EngineErrorKind } from '../types'
 

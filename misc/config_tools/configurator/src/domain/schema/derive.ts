@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
 type Schema = Record<string, any>
 type ScenarioVm = Record<string, any>
 

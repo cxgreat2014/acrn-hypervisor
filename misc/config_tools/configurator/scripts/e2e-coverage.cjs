@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * Merge native and browser E2E coverage and enforce the standalone E2E gate.
  *

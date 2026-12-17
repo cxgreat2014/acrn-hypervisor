@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+
 <template>
   <div class="IVSH_REGIONS" v-if="defaultVal && defaultVal.length > 0">
     <div class="IVSH_REGION" v-for="(IVSHMEM_VMO, index) in defaultVal" :key="index">
