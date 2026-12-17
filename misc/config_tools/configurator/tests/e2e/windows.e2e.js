@@ -119,11 +119,18 @@ async function setDialogResponse(driver, response) {
   await invoke(driver, 'e2e_set_dialog_response', response)
 }
 
-// Windows may report a canonical path with the \\?\ prefix or another case.
-function samePath(left, right) {
-  const normalize = value => String(value).replace(/^\\\\\?\\/, '').replace(/[\\/]+$/, '')
-    .toLowerCase()
-  return normalize(left) === normalize(right)
+// The application reports canonical paths: Windows may add the \\?\ prefix,
+// change the case, or expand an 8.3 short name such as RUNNER~1 (the temporary
+// folder of a GitHub runner). Compare what both names resolve to.
+async function samePath(left, right) {
+  const resolve = async value => {
+    const text = String(value || '').replace(/^\\\\\?\\/, '').replace(/[\\/]+$/, '')
+    if (text === '') {
+      return ''
+    }
+    return (await fs.realpath(text).catch(() => text)).toLowerCase()
+  }
+  return await resolve(left) === await resolve(right)
 }
 
 async function currentScenarioData(driver) {
