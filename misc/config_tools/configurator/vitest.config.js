@@ -14,5 +14,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/frontend/**/*.spec.{js,ts}'],
+    // Vitest 1 stopped escaping quotes in string snapshots. Keep the format the
+    // golden snapshots were recorded in, so they stay byte-identical.
+    snapshotFormat: { escapeString: true },
   },
 })

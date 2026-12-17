@@ -15,6 +15,8 @@ REQUIREMENTS = CONFIGURATOR_ROOT / 'requirements.txt'
 TAURI_CONFIG = CONFIGURATOR_ROOT / 'src-tauri' / 'tauri.conf.json'
 CARGO_TOML = CONFIGURATOR_ROOT / 'src-tauri' / 'Cargo.toml'
 MAIN_RS = CONFIGURATOR_ROOT / 'src-tauri' / 'src' / 'main.rs'
+PACKAGE_JSON = CONFIGURATOR_ROOT / 'package.json'
+YARN_LOCK = CONFIGURATOR_ROOT / 'yarn.lock'
 CAPABILITIES = CONFIGURATOR_ROOT / 'src-tauri' / 'capabilities' / 'migrated.json'
 JSON2XML = CONFIGURATOR_ROOT / 'src' / 'lib' / 'json2xml.js'
 GEN_DEB = REPOSITORY_ROOT / 'misc' / 'packaging' / 'gen_acrn_deb.py'
@@ -188,6 +190,34 @@ class LicenseTests(unittest.TestCase):
         engine = CONFIGURATOR_ROOT / 'engine' / 'python'
         self.assertTrue((engine / 'LICENSE').is_file(),
                         'setuptools includes LICENSE in the wheel automatically')
+
+
+def caret_floor(spec):
+    match = re.fullmatch(r'\^(\d+)\.(\d+)\.(\d+)', spec)
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+class DependencyTests(unittest.TestCase):
+    def test_lockfile_uses_only_the_public_registry(self):
+        lock = YARN_LOCK.read_text(encoding='utf-8')
+        resolved = re.findall(r'^  resolved "(https://[^/]+)/', lock, re.M)
+        self.assertTrue(resolved)
+        self.assertEqual(sorted(set(resolved)), ['https://registry.yarnpkg.com'])
+
+    def test_yarn_classic_pins_use_resolutions(self):
+        package = json.loads(PACKAGE_JSON.read_text(encoding='utf-8'))
+        self.assertNotIn('overrides', package, 'Yarn Classic ignores npm overrides')
+        self.assertIn('resolutions', package)
+
+    def test_vite_and_vitest_share_a_fixed_vite(self):
+        dev = json.loads(PACKAGE_JSON.read_text(encoding='utf-8'))['devDependencies']
+        self.assertGreaterEqual(caret_floor(dev['vite']), (6, 4, 4),
+                                'vite must be a range at or above the 6.4.4 fixes')
+        # Vitest advisories (tinypool, @vitest/mocker) are fixed only in 4.1.12.
+        self.assertGreaterEqual(caret_floor(dev['vitest']), (4, 1, 12))
+        self.assertEqual(dev['@vitest/coverage-istanbul'], dev['vitest'])
+        self.assertFalse((CONFIGURATOR_ROOT / 'node_modules' / 'vitest' / 'node_modules'
+                          / 'vite').exists(), 'vitest must use the project vite')
 
 
 class PackageNoticeTests(unittest.TestCase):
