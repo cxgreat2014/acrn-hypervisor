@@ -89,6 +89,43 @@ async function clickByText(driver, selector, text) {
   }, {timeout: 30000, message: `${selector} containing ${JSON.stringify(text)}`})
 }
 
+async function clickByTextWithin(driver, root, selector, text) {
+  return waitUntil(async () => {
+    for (const element of await driver.findElementsWithin(root, selector)) {
+      if (await driver.displayed(element) &&
+          (await driver.text(element)).toLowerCase().includes(text.toLowerCase())) {
+        await driver.click(element)
+        return element
+      }
+    }
+    return false
+  }, {timeout: 30000, message: `${selector} containing ${JSON.stringify(text)} in the form`})
+}
+
+async function welcomeForm(driver, title) {
+  return waitUntil(async () => {
+    for (const form of await driver.findElements('form')) {
+      if ((await driver.text(form)).includes(title)) {
+        return form
+      }
+    }
+    return false
+  }, {timeout: 30000, message: `the Welcome form ${JSON.stringify(title)}`})
+}
+
+// The e2e build answers its native folder, file and confirmation dialogs
+// from this response instead of opening them.
+async function setDialogResponse(driver, response) {
+  await invoke(driver, 'e2e_set_dialog_response', response)
+}
+
+// Windows may report a canonical path with the \\?\ prefix or another case.
+function samePath(left, right) {
+  const normalize = value => String(value).replace(/^\\\\\?\\/, '').replace(/[\\/]+$/, '')
+    .toLowerCase()
+  return normalize(left) === normalize(right)
+}
+
 async function currentScenarioData(driver) {
   return driver.executeScript(`
     const pinia = document.querySelector('#app')?.__vue_app__?.config?.globalProperties?.$pinia;
@@ -553,5 +590,54 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       contents: 'nope',
     })
     assert.match(error, /not a Configurator artifact/i)
+  })
+
+  // Runs last: it leaves the working folder of the tests above.
+  e2eTest('imports a Board into a new working folder', async () => {
+    const newFolder = path.join(temporaryRoot, 'new-configuration')
+    await fs.mkdir(newFolder, {recursive: true})
+    const sourceBoard = path.join(repositoryRoot, 'misc', 'config_tools', 'data',
+      'nuc11tnbi5', 'nuc11tnbi5.xml')
+    await driver.executeScript('window.confirm = () => true;')
+
+    await setDialogResponse(driver, {open: newFolder, confirm: true})
+    await driver.executeScript("window.location.hash = '/'")
+    const form = await welcomeForm(driver, 'Start a new configuration')
+    await clickByTextWithin(driver, form, 'a', 'Browse for folder')
+    const input = await driver.findElementWithin(form, 'input[type="text"]')
+    await waitUntil(async () => samePath(await driver.property(input, 'value'), newFolder), {
+      timeout: 30000,
+      message: 'the browsed new working folder to be selected',
+    })
+    await clickByTextWithin(driver, form, 'button', 'Use this Folder')
+    await waitForBody(driver,
+      text => text.includes('No board information has been imported yet.'), {
+        timeout: 60000,
+        message: 'the new configuration page',
+      })
+
+    await setDialogResponse(driver, {open: sourceBoard, confirm: true})
+    const boardSelected = async () => driver.executeScript(`
+      return Array.from(document.querySelectorAll('select.form-select'))
+        .map(select => select.value).find(value => value.toLowerCase().includes('nuc11tnbi5')) || null;
+    `)
+    await waitUntil(async () => {
+      if (await boardSelected()) {
+        return true
+      }
+      await clickByText(driver, 'a', 'Browse for file')
+      return false
+    }, {timeout: 30000, interval: 2000, message: 'the browsed Board to be selected'})
+    await clickByText(driver, 'button', 'Import Board File')
+    const importedBoard = path.join(newFolder, 'nuc11tnbi5.board.xml')
+    await waitForBody(driver, text => text.includes('Current Board:') &&
+      text.toLowerCase().includes('nuc11tnbi5.board.xml'), {
+      timeout: 120000,
+      message: 'the Board to import',
+    })
+    const imported = await fs.readFile(importedBoard, 'utf8')
+    assert.ok(imported.includes('<acrn-config'), 'the imported Board file must be Board XML')
+    const state = await currentScenarioState(driver)
+    assert.ok(state && state.boardLoaded, 'the imported Board must load into the store')
   })
 })
