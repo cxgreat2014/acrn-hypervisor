@@ -30,7 +30,7 @@ fn is_workspace(workspaces: &HashSet<PathBuf>, path: &Path) -> bool {
     workspaces.iter().any(|root| paths_equal(root, path))
 }
 
-fn is_root_path(path: &Path) -> bool {
+pub(crate) fn is_root_path(path: &Path) -> bool {
     path.parent().is_none()
 }
 

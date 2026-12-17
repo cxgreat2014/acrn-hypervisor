@@ -6,7 +6,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 use crate::config::HistoryType;
 use crate::error::{CommandError, CommandResult};
-use crate::scopes::{paths_equal, resolve_workspace_path};
+use crate::scopes::{is_root_path, paths_equal, resolve_workspace_path};
 use crate::state::AppState;
 
 #[cfg(feature = "e2e")]
@@ -28,10 +28,20 @@ fn canonical_directory(path: &str) -> CommandResult<PathBuf> {
             "The selected path is not a directory.".to_string(),
         ));
     }
+    reject_root(&canonical)?;
     Ok(canonical)
 }
 
-fn history_has_workspace(state: &AppState, canonical: &Path) -> bool {
+fn reject_root(canonical: &Path) -> CommandResult<()> {
+    if is_root_path(canonical) {
+        return Err(CommandError::InvalidPath(
+            "Choose a folder below the filesystem root.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn history_has_workspace(state: &AppState, canonical: &Path) -> bool {
     let Ok(config) = state.config.lock() else {
         return false;
     };
@@ -139,16 +149,31 @@ pub fn approve_workspace(
         ));
     }
 
-    fs::create_dir_all(&resolved)?;
-    let canonical = fs::canonicalize(&resolved)?;
+    let canonical = grant_approved_workspace(&state, &resolved)?;
+    Ok(canonical.to_string_lossy().into_owned())
+}
+
+/// Create and grant the folder the user approved in the confirmation dialog.
+/// `resolved` is the canonical path the dialog showed; grant nothing if the
+/// folder now resolves anywhere else, for example because a component was
+/// replaced by a link while the dialog was open.
+fn grant_approved_workspace(state: &AppState, resolved: &Path) -> CommandResult<PathBuf> {
+    fs::create_dir_all(resolved)?;
+    let canonical = fs::canonicalize(resolved)?;
     if !canonical.is_dir() {
         return Err(CommandError::NotADirectory(
             "The selected path is not a directory.".to_string(),
         ));
     }
+    if !paths_equal(&canonical, resolved) {
+        return Err(CommandError::InvalidPath(
+            "The working folder changed while it was being approved.".to_string(),
+        ));
+    }
+    reject_root(&canonical)?;
     state.fs_scopes.lock()?.grant_workspace(canonical.clone());
-    remember_working_folder(&state, &canonical);
-    Ok(canonical.to_string_lossy().into_owned())
+    remember_working_folder(state, &canonical);
+    Ok(canonical)
 }
 
 /// Grant a working folder that is already present in the Rust-owned history.
@@ -312,4 +337,95 @@ pub fn open_devtools(window: WebviewWindow) {
     window.open_devtools();
     #[cfg(not(debug_assertions))]
     let _ = window;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::config::UserConfig;
+    use crate::scopes::FsScopes;
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_directory(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "acrn-workspace-{}-{}-{}",
+            name,
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&path).unwrap();
+        fs::canonicalize(path).unwrap()
+    }
+
+    fn test_state(directory: &Path) -> AppState {
+        let config_path = directory.join("config.json");
+        fs::write(&config_path, "{}").unwrap();
+        AppState {
+            config: Mutex::new(UserConfig::init(config_path)),
+            fs_scopes: Mutex::new(FsScopes::default()),
+            #[cfg(feature = "e2e")]
+            e2e_dialog: Mutex::new(crate::state::E2eDialogState::default()),
+        }
+    }
+
+    fn root() -> &'static str {
+        if cfg!(windows) {
+            "C:\\"
+        } else {
+            "/"
+        }
+    }
+
+    #[test]
+    fn existing_workspaces_cannot_be_the_filesystem_root() {
+        assert_eq!(
+            canonical_directory(root()).unwrap_err(),
+            CommandError::InvalidPath("Choose a folder below the filesystem root.".to_string())
+        );
+    }
+
+    #[test]
+    fn approval_grants_and_records_the_new_folder() {
+        let directory = temp_directory("approve");
+        let state = test_state(&directory);
+        let folder = directory.join("work");
+
+        let granted = grant_approved_workspace(&state, &folder).unwrap();
+
+        assert_eq!(granted, folder);
+        assert!(folder.is_dir());
+        assert!(state.fs_scopes.lock().unwrap().has_workspace(&folder));
+        assert!(history_has_workspace(&state, &folder));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn approval_does_not_follow_a_folder_replaced_by_a_link() {
+        // The dialog showed `work`, which did not exist yet. Before the user
+        // approved it, someone else created `work` as a link to another folder.
+        let directory = temp_directory("approve-link");
+        let state = test_state(&directory);
+        let elsewhere = directory.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let shown = directory.join("work");
+        std::os::unix::fs::symlink(&elsewhere, &shown).unwrap();
+
+        assert_eq!(
+            grant_approved_workspace(&state, &shown).unwrap_err(),
+            CommandError::InvalidPath(
+                "The working folder changed while it was being approved.".to_string()
+            )
+        );
+        let scopes = state.fs_scopes.lock().unwrap();
+        assert!(!scopes.has_workspace(&elsewhere));
+        assert!(!scopes.has_workspace(&shown));
+        drop(scopes);
+        assert!(!history_has_workspace(&state, &elsewhere));
+        fs::remove_dir_all(directory).unwrap();
+    }
 }
