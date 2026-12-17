@@ -17,7 +17,7 @@ import Footer from './components/common/Footer.vue'
 </template>
 
 <style lang="scss">
-@import './assets/css/index.scss';
+@use './assets/css/index.scss';
 
 .acrnBody {
   height: calc(100vh - 84px);

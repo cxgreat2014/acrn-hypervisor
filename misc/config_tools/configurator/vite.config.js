@@ -47,9 +47,25 @@ export default defineConfig(async () => {
       alias: { '@': path.resolve(__dirname, 'src') },
       extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.vue'],
     },
+    css: {
+      preprocessorOptions: {
+        scss: {
+          // Bootstrap 5 still uses Sass features that Dart Sass deprecates
+          // (@import, global built-ins, colour functions, if()). Those
+          // warnings are Bootstrap's to fix. Other warnings from this
+          // project's own stylesheets still print, and
+          // tests/frontend/styles.spec.js keeps @import out of them.
+          quietDeps: true,
+          silenceDeprecations: ['import'],
+        },
+      },
+    },
     build: {
       outDir: path.resolve(__dirname, 'dist'),
       sourcemap: coverageEnabled,
+      // A desktop application loads its bundle from disk, so one large
+      // chunk costs no network time; the default 500 kB limit is for sites.
+      chunkSizeWarningLimit: 3000,
       rollupOptions: {
         external: ['/third-party/pyodide/pyodide.mjs'],
       },

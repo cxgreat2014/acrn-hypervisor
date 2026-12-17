@@ -1,17 +1,15 @@
-// global
-$primary: #007b81;
-
-// grid padding
-$grid-gutter-width: 0;
-
-// a
-$link-decoration: auto;
-$link-shade-percentage: 39%;
-
-// text box fontsize
-$input-font-size-lg: 1rem;
-
-@import 'bootstrap/scss/bootstrap';
+// Bootstrap with this application's variable overrides.
+@use 'bootstrap/scss/bootstrap' as * with (
+  // global
+  $primary: #007b81,
+  // grid padding
+  $grid-gutter-width: 0,
+  // a
+  $link-decoration: auto,
+  $link-shade-percentage: 39%,
+  // text box fontsize
+  $input-font-size-lg: 1rem
+);
 @import 'bootstrap-vue-3/dist/bootstrap-vue-3.css';
 
 .accordion-button {
@@ -100,7 +98,10 @@ a {
   }
 }
 
-.btn-lg {
+// Bootstrap extends .btn-lg to buttons in a large group; with @use that no
+// longer reaches this rule, so the selector is written out.
+.btn-lg,
+.btn-group-lg > .btn {
   min-height: 50px;
   border-radius: 30px;
   font-family: Roboto;
