@@ -4,13 +4,16 @@
 - Baseline: `fix/configurator-tauri2-maintenance` (Tauri 2 migration completed)
 - Scope: `misc/config_tools/configurator/` (Vue 3 frontend, Pyodide engine,
   Tauri 2 Rust backend)
-- Status (2026-11-23): P0–P6 and the single-application modularization are
+- Status (2026-12-17): P0–P6 and the single-application modularization are
   implemented, including structured Rust command errors (P4) and the P5 engine
   Web Worker with a busy overlay. P5 UI-library consolidation and undo/redo
-  are deliberately not done. Every local gate passes on `60677f00f`, and a
-  fresh checkout of that commit builds all Linux packages (section 8). The
-  branch has not been pushed, so CI has not run it, and Windows has not been
-  verified on a Windows host since the worker change
+  are deliberately not done. 36 of the 40 findings of the 2026-11-24 audit are
+  fixed and 4 are deferred (Remaining Work). On `0bbd99ca1` every local gate
+  passes except the combined unit + E2E coverage gate, which the Vitest 4
+  upgrade made count Vue template code (Remaining Work, item 1); a fresh
+  checkout builds the `.deb` (section 8). The branch has not been pushed, so
+  CI has not run it, and Windows has not been verified on a Windows host since
+  the worker change
 
 This document records the design, completed implementation phases, and remaining
 work. Current development instructions live in [architecture.md](./architecture.md),
@@ -392,86 +395,79 @@ delivery” records the resulting state; it does not revive superseded APIs.
 
 ### Remaining Work
 
-Completed since the 2026-11-21 status: byte-level goldens for every bundled
-sample plus the native save-path check, structured command errors, TypeScript
-`strict`, the engine Web Worker with a busy overlay, private E2E displays, a
-full regression with both coverage gates and a clean package build on
-`60677f00f`, and a fresh-checkout build of the same commit (section 8). What
-remains:
+Audit status (2026-12-17): of the 40 findings of the 2026-11-24 audit (the 39
+in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
+(item 6). What remains:
 
-1. **Push the branch and run CI.** `refine_configurator` has never been
+1. **Combined coverage gate under Vitest 4 (decision needed).** The DEP-1
+   upgrade moved Vitest from 0.34.6 to 4.1.12, the first release without the
+   tinypool and `@vitest/mocker` advisories. Vitest 4's Istanbul coverage maps
+   compiled Vue template code back into each `.vue` file (VUART.vue: 46
+   statements and 24 functions under 0.34, 87 and 64 under 4.1.12; the same
+   with `@vitejs/plugin-vue` 2.3.4), and it no longer excludes `tests/**`.
+   Unit tests do not render those templates, and the E2E remap drops template
+   counters (`coverage/e2e/remap-loss.json`), so the combined gate fell from
+   99.44 / 97.37 / 99.20 / 99.43 to 89.32 / 94.64 / 74.44 / 89.97 while the
+   standalone E2E gate still passes (97.53 / 95.94 / 98.12 / 97.57). Compiling
+   Vue in non-production mode for coverage builds did not let the E2E remap
+   keep template counters. Options: make the E2E remap keep template
+   counters (TQ-1 step 4), add unit tests that render the field components,
+   scope the unit input to the counters both pipelines can map, or keep
+   Vitest 0.34 and its advisories.
+2. **Push the branch and run CI.** `refine_configurator` has never been
    pushed, so `.github/workflows/configurator.yml` has never run on it. The
-   Linux job (Ubuntu 22.04) runs the unit, lint, typecheck, format, Rust,
-   clippy, and Python suites and `make configurator`, but no E2E. The Windows
-   job (Windows 2022) builds the MSI and NSIS installers, runs the WebView2
-   E2E suite against the release binary, and installs, launches, and
-   uninstalls both installers. Record the run link and results here.
-2. **Real Windows verification.** Nothing has run on a Windows host since the
-   engine moved into a Web Worker and the commands started returning
-   `CommandError`. The last local Windows 11 smoke run (5/5 WebView2 tests)
-   predates both. Besides CI, install the `configurator-windows` artifact on a
-   clean Windows machine or VM, then confirm that the worker loads Pyodide
-   under `http://tauri.localhost`, that a Board imports, and that a Scenario
-   saves.
-3. **Remove old local packages.** `build/` in the main tree holds seven
-   `-dirty` packages of about 159 MB each (about 1.1 GB) from before the
-   bundle-size work, the clean `-68-g3e7debb95` package, and clean packages
-   numbered `-101-`, `-102-` and higher. Only the `-102-` package (13,826,088
-   bytes) was built from the verified tree `60677f00f`. The `-101-` and
-   `-102-` file names carry the hashes that `8124a93de` and `60677f00f` had
-   before their commit messages were reworded (no tree changed), so they do
-   not resolve in the current history. Later documentation
-   commits change the `git describe` name, so rebuild from the final HEAD
-   before release, then delete the old files. They were kept on purpose until
-   the maintainer confirms.
-4. **Network-dependent builds (done).** Two fresh-checkout builds hit
-   network trouble. The first one failed four `make configurator` runs before
-   the fifth passed: run 1 on a `cdn.jsdelivr.net` connect timeout while
-   downloading a Pyodide wheel, which made the asset installer discard the
-   whole Pyodide download; runs 2 to 4 on `failed to run linuxdeploy` although
-   the AppImage tools were already cached (`XDG_CACHE_HOME` was not cleared),
-   so that failure is intermittent and not only a network problem, and its
-   root cause is unknown. The second one, of `60677f00f`, needed three runs:
-   runs 1 and 2 failed with `` failed to bundle project: `timeout: global` ``
-   while the AppImage bundler downloaded `AppRun-x86_64`. Since then
-   `ca643bf86` makes `make configurator` build only the `.deb`, so it no
-   longer runs the AppImage bundler, and `6ba478194` makes the asset installer
-   keep verified files and resume. The README describes proxies, pre-seeding
-   and the download settings, and `make configurator` now fails when `yarn` or
-   `cargo` is missing. `misc/packaging/gen_acrn_deb.py` still runs plain
-   `yarn` instead of `yarn install --frozen-lockfile`; changing that is left
-   to the maintainers.
-5. **Open engineering follow-ups (not blocking).**
+   Linux job runs the unit, lint, typecheck, format, Rust, clippy and Python
+   suites and `make configurator`, but no E2E. The Windows job builds the MSI
+   and NSIS installers, runs the WebView2 E2E suite (now with its own config
+   directory and a disk backup of the real history) against the release
+   binary, and installs, launches and uninstalls both installers. Record the
+   run link and results here.
+3. **Real Windows verification.** Nothing has run on a Windows host since the
+   engine moved into a Web Worker. Install the `configurator-windows` artifact
+   on a clean Windows machine or VM and confirm that the worker loads Pyodide
+   under `http://tauri.localhost`, that a Board imports, that a Scenario saves,
+   and that `yarn test:e2e:windows` leaves
+   `%APPDATA%\.acrn-configurator\config.json` unchanged.
+4. **Remove old local packages.** `build/` in the main tree holds seven
+   `-dirty` packages of about 159 MB each and older clean packages next to
+   the package built from `0bbd99ca1`. Delete the old files once the
+   maintainer confirms.
+5. **Network-dependent builds (done).** `make configurator` builds only the
+   `.deb` (`ca643bf86`), the asset installer keeps verified files and resumes
+   (`6ba478194`), and the README documents proxies, pre-seeding and the
+   download settings. The first fresh-checkout build of this branch failed four
+   runs before the fifth passed (one `cdn.jsdelivr.net` timeout, then three
+   `failed to run linuxdeploy` with cached tools); the build of `60677f00f`
+   needed three runs (AppImage `timeout: global`); the build of `0bbd99ca1`
+   passed on the first run (section 8). `misc/packaging/gen_acrn_deb.py` still
+   runs plain `yarn` instead of `yarn install --frozen-lockfile`; changing that
+   is left to the maintainers.
+6. **Deferred audit findings** (audit section 4.3):
+   - SEC-7 (atomic replacement turns a symlinked artifact or `config.json`
+     into a regular file): affects only users who symlink `config.json`, and
+     not following links for artifacts is intended.
+   - DEP-2 (host-side engine tests use other XML library versions than
+     Pyodide): the native save-path golden E2E already covers two samples; a
+     constraints file would be an extra safeguard.
+   - TQ-6 (an E2E click fallback may click a hidden element without failing)
+     and TQ-7 (`freePort()` releases the port before the driver binds it): no
+     failure observed; revisit if shard counts grow or flakes appear.
+7. **Open engineering follow-ups (not blocking).**
    - `checkJs` remains `false`; enabling it needs JSDoc annotations or a
-     TypeScript rewrite of the JavaScript files and components (about 345
-     strict errors).
+     TypeScript rewrite of the JavaScript files and components.
    - 2 to 5 E2E clicks per run fall back to DOM clicks, mostly
-     `Use a Different Board` right after a Bootstrap dialog closes. They are
-     counted in the runner summary but not fixed.
+     `Use a Different Board` right after a Bootstrap dialog closes.
    - The E2E source-map remap drops `src/App.vue` from the E2E map
      (`coverage/e2e/dropped.json`); Vitest covers it in the combined gate.
-   - The E2E shard default stays at 2. Three and four shards have passed
-     twice each on an idle host, in two benchmark sets (section 8); change the
-     default only after repeated clean runs on more than one host.
+   - The E2E shard default stays at 2.
    - The `whl-ipc-i5/shared_launch_1user_vm_vxworks.xml` launch-generator
      `AttributeError` is an upstream defect recorded as `launch.error`.
-   - With the Sphinx 8.2.3 that `requirements.txt` installs on Python 3.11
-     and newer (Python 3.9 gets Sphinx 7.4.7, 3.10 gets 8.1.3; 3.8 cannot
-     install the requirements at all), schema generation
-     prints `'MockConfig' object has no attribute 'intersphinx_cache_limit'`
-     and `Download inv data failed, document link will link to search page.`
-     (`scenario_config/jsonschema/document.py`). Documentation links in the
-     generated schema then fall back to the search page. The output is
-     identical to the main tree's, so this is older behavior, not a regression
-     of this branch.
-   - `make configurator` needs the Python virtual environment active; the
-     system `python3` lacks `lxml`, and `schema_slicer.py` fails at once
-     without it. The README already says to activate the environment.
-6. **Out of scope for this branch.** UI-library consolidation and undo/redo
-   (P5) need a separate project; request-level engine cancellation and result
-   caching were not needed once the engine left the page thread.
-
----
+   - `yarn audit` still lists 32 advisories outside DEP-1 (vue
+     server-renderer, lodash, cross-spawn through eslint and nyc, minimatch,
+     glob, picomatch and source-map-js through sass, ws through jsdom).
+   - `make configurator` needs the Python virtual environment active.
+8. **Out of scope for this branch.** UI-library consolidation and undo/redo
+   (P5) need a separate project.
 
 ## 8. Verification and Local Environment
 
@@ -732,6 +728,27 @@ Not run:
   change Markdown only.
 
 ---
+
+### Verification Record (2026-12-17)
+
+Audit remediation (`4c7df1eda`..`0bbd99ca1`), WSL Ubuntu 24.04, Node 22.22.2,
+virtual environment active, clean tree.
+
+| Check | Code version | Result |
+| --- | --- | --- |
+| `yarn lint` / `yarn typecheck` / `yarn format:check` | `0bbd99ca1` | All exit 0 |
+| `yarn test` (Vitest 4.1.12) | `0bbd99ca1` | 46 files, 384 tests passed |
+| `cargo test` / `cargo test --features e2e` | `37edc4569` (no Rust change since) | 27 passed each; clippy `-D warnings` with and without `e2e` and `cargo fmt --check` clean |
+| `tests/python` | `0bbd99ca1` | 60 OK |
+| Engine tests (`PYTHONPATH=engine/python/src:..`) | `37edc4569` (no engine change since) | 31 OK, 23 golden samples byte-identical |
+| `yarn build:e2e && yarn build:web && yarn test:e2e` | `0bbd99ca1` | 98/98 (native 42 + 44, browser 12), no retries, `realFailures` empty for every job; slowest save-overlay probe 63 ms |
+| Window-control mutation checks | `37edc4569` | Without `core:window:allow-maximize` the maximize test fails ("Timed out waiting for the window to report maximized"); without `core:window:allow-minimize` the minimize test fails ("...report minimized"); restored, both pass |
+| Stale E2E coverage input | `0bbd99ca1` | After touching `coverage/e2e/native-0.json`, `node scripts/coverage.cjs check` fails with "E2E input(s) changed or were not merged"; a re-merge clears it |
+| `yarn test:coverage` | `37edc4569` | E2E gate passes 97.53 / 95.94 / 98.12 / 97.57; **combined gate fails** 89.32 / 94.64 / 74.44 / 89.97 (Remaining Work, item 1) |
+| `make configurator` | `0bbd99ca1` | 87 s; `.deb` 13,942,452 bytes with a description and `/usr/share/doc/acrn-configurator/{copyright,THIRD-PARTY-NOTICES}` |
+| Fresh checkout | `0bbd99ca1` | `git clone`, new venv and empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, README steps: first `make configurator` passed; 464 s from clone to `.deb` (13,943,364 bytes); generated `scenario.json` and `allchecks.xsd` identical to the main tree |
+
+Not run: the Windows suite (no Windows host), CI (branch not pushed).
 
 ## 9. Explicit Non-Goals
 
