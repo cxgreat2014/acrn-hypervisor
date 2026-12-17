@@ -244,14 +244,16 @@ once, on a fresh display, only when every test that failed lost its WebDriver
 session (`invalid session id`, `session deleted`, `no such session` or
 `session not created` in that test's error), or when no test reported a
 failure but the output shows a lost session (the worker died before it could
-report). The other workers keep running and keep their results. A worker
-with any other failed test is not retried, even if a lost session was also
-reported: the run fails, and the summary, `summary.json` (`realFailures` per
-job) and stderr name those tests. The decision is made by
-`scripts/e2e-retry.cjs`, from the error text the JSON reporter records for
-each failed test (or from the TAP diagnostics when there are no JSON
-results). The first attempt's
-log stays next to the retry log (`native-<n>.log`, `native-<n>.retry-1.log`),
+report; node:test then reports only the test file, with its exit status).
+A failed assertion (`ERR_ASSERTION`) is never a lost session, even if its
+message or diff contains one of those phrases. The other workers keep
+running and keep their results. A worker with any other failed test is not
+retried, even if a lost session was also reported: the run fails, and the
+summary, `summary.json` (`realFailures` per job) and stderr name those tests.
+The decision is made by `scripts/e2e-retry.cjs`, from the error message,
+error code and exit status the JSON reporter records for each failed test
+(or from the TAP diagnostics when there are no JSON results). The first
+attempt's log stays next to the retry log (`native-<n>.log`, `native-<n>.retry-1.log`),
 and the completeness check uses the retry's manifest and results.
 `e2e-run.cjs` (`test:e2e:serial`, `test:e2e:windows`) applies the same rule
 per suite file, reading the failed tests from the TAP output: each file runs

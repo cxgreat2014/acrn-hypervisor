@@ -21,7 +21,10 @@ function indentation(line) {
 /**
  * Failed leaf tests of node:test TAP output, each with the text of its YAML
  * diagnostic block. Suites (describe blocks, `type: 'suite'`) only repeat
- * that their subtests failed and are skipped.
+ * that their subtests failed and are skipped. `assertion` marks a failed
+ * assertion (always a real failure, whatever its text says); `exited` marks
+ * the entry node:test writes for a test file whose process ended before it
+ * reported its tests (it carries `exitCode` and `signal`).
  */
 function tapFailures(output) {
     const lines = String(output).split(/\r?\n/)
@@ -44,26 +47,49 @@ function tapFailures(output) {
         if (/^\s*type: 'suite'\s*$/m.test(error)) {
             continue
         }
-        failures.push({name: match[2].replace(/\\#/g, '#').trim(), error})
+        failures.push({
+            name: match[2].replace(/\\#/g, '#').trim(),
+            error,
+            assertion: /^\s*(code: 'ERR_ASSERTION'|name: 'AssertionError')\s*$/m.test(error),
+            exited: /^\s*exitCode: /m.test(error),
+        })
     }
     return failures
 }
 
 /**
- * `failures` are the failed tests of the first run ({name, error}); `output`
- * is its complete output. Retry when every failure is a lost session, or
- * when no test reported a failure but the output shows a lost session (the
- * worker died before it could report). `realFailures` names the failures a
- * retry must not hide.
+ * Failed tests of one run from the JSON reporter results
+ * (e2e-results-reporter.mjs), or from the TAP output when there are none.
+ */
+function reportedFailures(tests, output) {
+    if (!tests) {
+        return tapFailures(output)
+    }
+    return tests.filter(test => test.status === 'fail').map(test => ({
+        name: test.name,
+        error: test.error || '',
+        assertion: test.errorCode === 'ERR_ASSERTION' || test.errorName === 'AssertionError',
+        exited: Boolean(test.exited),
+    }))
+}
+
+/**
+ * `failures` are the failed tests of the first run; `output` is its complete
+ * output. A lost session is a failure whose error mentions it and that is not
+ * a failed assertion. Retry when every reported failure is a lost session, or
+ * when no test reported a failure (none at all, or only the entry of a test
+ * process that died) but the output shows a lost session. `realFailures`
+ * names the failures a retry must not hide.
  */
 function retryDecision(failures, output) {
-    const realFailures = failures
-        .filter(failure => !SESSION_LOSS.test(failure.error || ''))
+    const reported = failures.filter(failure => !failure.exited)
+    const realFailures = reported
+        .filter(failure => failure.assertion || !SESSION_LOSS.test(failure.error || ''))
         .map(failure => failure.name)
-    if (failures.length > 0) {
+    if (reported.length > 0) {
         return {retry: realFailures.length === 0, realFailures}
     }
     return {retry: SESSION_LOSS.test(String(output)), realFailures}
 }
 
-module.exports = {SESSION_LOSS, retryDecision, tapFailures}
+module.exports = {SESSION_LOSS, reportedFailures, retryDecision, tapFailures}

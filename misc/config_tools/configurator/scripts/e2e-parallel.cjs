@@ -37,7 +37,7 @@ const {
     checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
     stopAllDisplays,
 } = require('./e2e-display.cjs')
-const {retryDecision, tapFailures} = require('./e2e-retry.cjs')
+const {reportedFailures, retryDecision} = require('./e2e-retry.cjs')
 
 const packageRoot = path.resolve(__dirname, '..')
 const e2eDir = path.join(packageRoot, 'coverage', 'e2e')
@@ -314,23 +314,12 @@ function failed(result) {
         /^not ok \d/m.test(result.output) || summary.pass === 0
 }
 
-// Failed tests of one run: from the JSON reporter when it wrote results,
-// otherwise from the TAP output.
-function failedTests(result) {
-    if (result.tests) {
-        return result.tests
-            .filter(test => test.status === 'fail')
-            .map(test => ({name: test.name, error: test.error || ''}))
-    }
-    return tapFailures(result.output)
-}
-
 async function runWithRetry(job) {
     const first = await runOnce(job, 1)
     if (!failed(first)) {
         return {...first, attempts: [first], realFailures: []}
     }
-    const decision = retryDecision(failedTests(first), first.output)
+    const decision = retryDecision(reportedFailures(first.tests, first.output), first.output)
     if (!decision.retry) {
         return {...first, attempts: [first], realFailures: decision.realFailures}
     }

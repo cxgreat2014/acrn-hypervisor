@@ -33,7 +33,13 @@ export default async function* e2eResultsReporter(source) {
             // e2e-retry.cjs tells a lost WebDriver session from a real
             // failure by this text.
             const error = data.details?.error
-            entry.error = String(error?.cause?.message ?? error?.message ?? '')
+            const cause = error?.cause ?? error
+            entry.error = String(cause?.message ?? '')
+            entry.errorCode = cause?.code ?? error?.code ?? null
+            entry.errorName = cause?.name ?? null
+            // node:test reports a test file whose process ended before it
+            // reported its tests as one failure with the exit status.
+            entry.exited = error?.exitCode !== undefined || error?.signal !== undefined
         }
         tests.push(entry)
     }

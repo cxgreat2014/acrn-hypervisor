@@ -1,0 +1,54 @@
+TAP version 13
+# Subtest: Configurator
+    # Subtest: logs are clean
+    not ok 1 - logs are clean
+      ---
+      duration_ms: 1.023292
+      type: 'test'
+      location: '/tmp/fx/assert.test.cjs:4:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        + actual - expected
+        
+        + 'log: invalid session id seen'
+        - 'clean'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 'clean'
+      actual: 'log: invalid session id seen'
+      operator: 'strictEqual'
+      stack: |-
+      ...
+    # Subtest: lost
+    not ok 2 - lost
+      ---
+      duration_ms: 0.08199
+      type: 'test'
+      location: '/tmp/fx/assert.test.cjs:5:3'
+      failureType: 'testCodeFailure'
+      error: 'invalid session id: session deleted'
+      code: 'ERR_TEST_FAILURE'
+      name: 'WebDriverError'
+      stack: |-
+      ...
+    1..2
+not ok 1 - Configurator
+  ---
+  duration_ms: 1.660993
+  type: 'suite'
+  location: '/tmp/fx/assert.test.cjs:3:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 2
+# suites 1
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 38.920999

@@ -1,5 +1,21 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { retryDecision, SESSION_LOSS, tapFailures } from '../../../scripts/e2e-retry.cjs'
+import {
+  reportedFailures,
+  retryDecision,
+  SESSION_LOSS,
+  tapFailures,
+} from '../../../scripts/e2e-retry.cjs'
+
+// Real node 22 output (stack frames removed), captured with
+// --test-reporter=tap: a worker whose process died before it reported a test,
+// and a describe() with an AssertionError whose diff mentions a lost session
+// next to a real WebDriver session loss.
+const fixture = (name) =>
+  readFileSync(path.join(process.cwd(), 'tests/frontend/scripts/fixtures', name), 'utf8')
+const WORKER_DIED = fixture('worker-died.tap')
+const ASSERTION = fixture('assertion.tap')
 
 // Shape of node 22 `--test-reporter=tap` output for a describe() with two
 // failing tests and one passing test.
@@ -80,6 +96,45 @@ describe('E2E retry decision', () => {
       retry: false,
       realFailures: ['logs invalid session id'],
     })
+  })
+
+  it('treats an assertion that mentions a lost session as a real failure', () => {
+    expect(retryDecision(tapFailures(ASSERTION), ASSERTION)).toEqual({
+      retry: false,
+      realFailures: ['logs are clean'],
+    })
+  })
+
+  it('retries a worker that died before reporting any test', () => {
+    expect(retryDecision(tapFailures(WORKER_DIED), WORKER_DIED)).toEqual({
+      retry: true,
+      realFailures: [],
+    })
+  })
+
+  it('does not retry a worker that died without a lost session', () => {
+    const output = WORKER_DIED.replace(/invalid session id: session deleted/, 'segfault')
+    expect(retryDecision(tapFailures(output), output).retry).toBe(false)
+  })
+
+  it('reads the same decision from the JSON reporter results', () => {
+    const tests = [
+      { name: 'logs are clean', status: 'fail', error: "+ 'log: invalid session id seen'",
+        errorCode: 'ERR_ASSERTION', errorName: 'AssertionError' },
+      { name: 'lost', status: 'fail', error: 'invalid session id: session deleted',
+        errorCode: 'ERR_TEST_FAILURE', errorName: 'WebDriverError' },
+      { name: 'passes', status: 'pass' },
+    ]
+    expect(retryDecision(reportedFailures(tests, ''), '')).toEqual({
+      retry: false,
+      realFailures: ['logs are clean'],
+    })
+    const died = [{ name: 'dies.test.cjs', status: 'fail', error: 'test failed', exited: true }]
+    expect(retryDecision(reportedFailures(died, WORKER_DIED), WORKER_DIED).retry).toBe(true)
+    expect(reportedFailures(null, ASSERTION).map((failure) => failure.name)).toEqual([
+      'logs are clean',
+      'lost',
+    ])
   })
 
   it('tapFailures ignores the failing suite and keeps leaf tests', () => {
