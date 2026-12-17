@@ -145,3 +145,49 @@ describe('E2E retry decision', () => {
     expect(failures[0].error).not.toMatch(SESSION_LOSS)
   })
 })
+
+// Real node 22 output for a describe() whose before() hook threw: the suite
+// carries the hook's error and its tests are only cancelled.
+const HOOK_FAILED = fixture('hook-failed.tap')
+
+describe('a failed before() hook', () => {
+  it('tapFailures keeps the suite whose hook failed and flags the cancelled tests', () => {
+    const failures = tapFailures(HOOK_FAILED)
+    expect(failures.map((failure) => [failure.name, failure.hook, failure.cancelled])).toEqual([
+      ['first', false, true],
+      ['second', false, true],
+      ['Suite', true, false],
+    ])
+    expect(failures[2].error).toContain('session not created')
+  })
+
+  it('retries when the hook lost the WebDriver session', () => {
+    expect(retryDecision(tapFailures(HOOK_FAILED), HOOK_FAILED)).toEqual({
+      retry: true,
+      realFailures: [],
+    })
+  })
+
+  it('does not retry another hook failure and names the suite', () => {
+    const output = HOOK_FAILED.replace('session not created: driver refused', 'driver not found')
+    expect(retryDecision(tapFailures(output), output)).toEqual({
+      retry: false,
+      realFailures: ['Suite'],
+    })
+  })
+
+  it('falls back to the output when only cancelled tests were reported', () => {
+    const tests = [
+      { name: 'first', status: 'fail', error: 'test did not finish', cancelled: true },
+      { name: 'second', status: 'fail', error: 'test did not finish', cancelled: true },
+    ]
+    expect(retryDecision(reportedFailures(tests, ''), 'x session not created y')).toEqual({
+      retry: true,
+      realFailures: [],
+    })
+    expect(retryDecision(reportedFailures(tests, ''), 'driver not found')).toEqual({
+      retry: false,
+      realFailures: ['first', 'second'],
+    })
+  })
+})

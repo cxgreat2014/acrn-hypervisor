@@ -40,6 +40,9 @@ export default async function* e2eResultsReporter(source) {
             // node:test reports a test file whose process ended before it
             // reported its tests as one failure with the exit status.
             entry.exited = error?.exitCode !== undefined || error?.signal !== undefined
+            // A test cancelled because a hook of its suite failed; the
+            // cause is in the output, not in this entry.
+            entry.cancelled = error?.failureType === 'cancelledByParent'
         }
         tests.push(entry)
     }

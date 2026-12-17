@@ -21,7 +21,9 @@ function indentation(line) {
 /**
  * Failed leaf tests of node:test TAP output, each with the text of its YAML
  * diagnostic block. Suites (describe blocks, `type: 'suite'`) only repeat
- * that their subtests failed and are skipped. `assertion` marks a failed
+ * that their subtests failed and are skipped, except a suite whose before()
+ * or after() hook failed: it carries the hook's error (`hook`), and its
+ * tests are only cancelled (`cancelled`). `assertion` marks a failed
  * assertion (always a real failure, whatever its text says); `exited` marks
  * the entry node:test writes for a test file whose process ended before it
  * reported its tests (it carries `exitCode` and `signal`).
@@ -44,7 +46,8 @@ function tapFailures(output) {
             block.push(line)
         }
         const error = block.join('\n')
-        if (/^\s*type: 'suite'\s*$/m.test(error)) {
+        const hook = /^\s*failureType: 'hookFailed'\s*$/m.test(error)
+        if (/^\s*type: 'suite'\s*$/m.test(error) && !hook) {
             continue
         }
         failures.push({
@@ -52,6 +55,8 @@ function tapFailures(output) {
             error,
             assertion: /^\s*(code: 'ERR_ASSERTION'|name: 'AssertionError')\s*$/m.test(error),
             exited: /^\s*exitCode: /m.test(error),
+            hook,
+            cancelled: /^\s*failureType: 'cancelledByParent'\s*$/m.test(error),
         })
     }
     return failures
@@ -70,6 +75,8 @@ function reportedFailures(tests, output) {
         error: test.error || '',
         assertion: test.errorCode === 'ERR_ASSERTION' || test.errorName === 'AssertionError',
         exited: Boolean(test.exited),
+        hook: false,
+        cancelled: Boolean(test.cancelled),
     }))
 }
 
@@ -78,18 +85,22 @@ function reportedFailures(tests, output) {
  * output. A lost session is a failure whose error mentions it and that is not
  * a failed assertion. Retry when every reported failure is a lost session, or
  * when no test reported a failure (none at all, or only the entry of a test
- * process that died) but the output shows a lost session. `realFailures`
+ * process that died) but the output shows a lost session. Tests cancelled
+ * by a failed hook say nothing about the cause: the hook's own failure
+ * decides, or the output when the hook was not reported. `realFailures`
  * names the failures a retry must not hide.
  */
 function retryDecision(failures, output) {
-    const reported = failures.filter(failure => !failure.exited)
+    const reported = failures.filter(failure => !failure.exited && !failure.cancelled)
     const realFailures = reported
         .filter(failure => failure.assertion || !SESSION_LOSS.test(failure.error || ''))
         .map(failure => failure.name)
     if (reported.length > 0) {
         return {retry: realFailures.length === 0, realFailures}
     }
-    return {retry: SESSION_LOSS.test(String(output)), realFailures}
+    const retry = SESSION_LOSS.test(String(output))
+    const cancelled = failures.filter(failure => failure.cancelled).map(failure => failure.name)
+    return {retry, realFailures: retry ? [] : cancelled}
 }
 
 const MAX_ANNOTATIONS = 10
@@ -107,10 +118,13 @@ function escapeProperty(text) {
 /**
  * GitHub Actions error annotations for a failed run: one per failed test
  * (at most 10, each message cut to 4000 characters), or, when no test was
- * reported, the last 40 lines of the output. Annotations can be read from
- * the public check-run API, unlike the job log.
+ * reported, the last 40 lines of the output. Tests cancelled by a failed
+ * hook are left out when the hook itself is reported. Annotations can be
+ * read from the public check-run API, unlike the job log.
  */
-function githubAnnotations(failures, output) {
+function githubAnnotations(allFailures, output) {
+    const causes = allFailures.filter(failure => !failure.cancelled)
+    const failures = causes.length > 0 ? causes : allFailures
     if (failures.length === 0) {
         const tail = String(output).trimEnd().split(/\r?\n/).slice(-TAIL_LINES).join('\n')
         return [`::error title=E2E run failed before reporting a test::${escapeData(tail.slice(-MAX_MESSAGE))}`]

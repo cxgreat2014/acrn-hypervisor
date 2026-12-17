@@ -32,3 +32,16 @@ describe('githubAnnotations', () => {
     expect(lines[0].length).toBeLessThan(4200)
   })
 })
+
+describe('githubAnnotations with a failed hook', () => {
+  it('reports the cause and leaves out the tests it cancelled', () => {
+    const lines = githubAnnotations(
+      [
+        { name: 'first', error: 'cancelled', cancelled: true },
+        { name: 'Suite', error: "error: 'driver not found'", hook: true },
+      ],
+      '',
+    )
+    expect(lines).toEqual(["::error title=E2E failure%3A Suite::error: 'driver not found'"])
+  })
+})
