@@ -284,11 +284,19 @@ mod tests {
             resolve_workspace_path(&scenario).unwrap_err(),
             CommandError::NotADirectory("The selected path is not a directory.".to_string())
         );
-        assert_eq!(
-            resolve_workspace_path(&workspace.join("missing").join("..").join("child"))
-                .unwrap_err(),
-            CommandError::InvalidPath("Cannot resolve the working folder path.".to_string())
-        );
+        // Windows collapses ".." in the text before it looks at the disk, so
+        // "missing\..\child" names the workspace's "child". Linux resolves each
+        // component, and "missing" does not exist.
+        let through_missing =
+            resolve_workspace_path(&workspace.join("missing").join("..").join("child"));
+        if cfg!(windows) {
+            assert_eq!(through_missing.unwrap(), workspace.join("child"));
+        } else {
+            assert_eq!(
+                through_missing.unwrap_err(),
+                CommandError::InvalidPath("Cannot resolve the working folder path.".to_string())
+            );
+        }
         assert_eq!(
             scopes.resolve_read_file(&workspace).unwrap_err(),
             CommandError::NotAFile("The path is not a file.".to_string())
