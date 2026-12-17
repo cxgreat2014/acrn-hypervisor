@@ -40,6 +40,7 @@ const fs = require('fs');
 const path = require('path');
 const {spawnSync} = require('child_process');
 const {canonicalizeCoverage, mergeCanonicalCoverage} = require('./coverage-canonical.cjs');
+const {staleInputs} = require('./coverage-inputs.cjs');
 
 const packageRoot = path.resolve(__dirname, '..');
 const rootNodeModules = path.join(packageRoot, 'node_modules');
@@ -88,14 +89,25 @@ function readJsonObject(file, label) {
     return data;
 }
 
+// merged.json is current only if every E2E input now in coverage/e2e (the
+// serial native.json, every parallel native-<n>.json shard, browser.json) is
+// one it was built from, unchanged since.
 function assertE2eMergedIsCurrent() {
-    const mergedMtime = fs.statSync(e2eMergedCoverage).mtimeMs;
-    const stale = ['native.json', 'browser.json']
-        .map(name => path.join(coverageDir, 'e2e', name))
-        .filter(file => fs.existsSync(file) && fs.statSync(file).mtimeMs > mergedMtime);
+    const e2eDir = path.join(coverageDir, 'e2e');
+    const inputsFile = path.join(e2eDir, 'merged.inputs.json');
+    let recorded = null;
+    try {
+        recorded = JSON.parse(fs.readFileSync(inputsFile, 'utf8'));
+    } catch {
+        // No record: an older or interrupted merge; every input is stale.
+    }
+    const current = fs.readdirSync(e2eDir)
+        .filter(name => /^native(-\d+)?\.json$/.test(name) || name === 'browser.json')
+        .map(name => ({name, mtimeMs: fs.statSync(path.join(e2eDir, name)).mtimeMs}));
+    const stale = staleInputs(recorded, current);
     if (stale.length > 0) {
-        fail(`E2E input(s) are newer than ${relative(e2eMergedCoverage)}:\n  ` +
-            stale.map(relative).join('\n  ') +
+        fail(`E2E input(s) changed or were not merged into ${relative(e2eMergedCoverage)}:\n  ` +
+            stale.map(name => relative(path.join(e2eDir, name))).join('\n  ') +
             '\nRegenerate it with "yarn test:e2e:coverage" or "node scripts/e2e-coverage.cjs check".');
     }
 }

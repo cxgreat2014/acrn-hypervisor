@@ -38,12 +38,17 @@ const {
     inputSourceFiles,
     mergeCanonicalCoverage,
 } = require('./coverage-canonical.cjs');
+const {remapLoss, selectNativeInputs} = require('./coverage-inputs.cjs');
 
 const packageRoot = path.resolve(__dirname, '..');
 const rootNodeModules = path.join(packageRoot, 'node_modules');
 const e2eDir = path.join(packageRoot, 'coverage', 'e2e');
 const mergedFile = path.join(e2eDir, 'merged.json');
 const droppedFile = path.join(e2eDir, 'dropped.json');
+// Input files (name and mtime) merged.json was built from; coverage.cjs
+// refuses a merged.json whose inputs changed since.
+const inputsFile = path.join(e2eDir, 'merged.inputs.json');
+const remapLossFile = path.join(e2eDir, 'remap-loss.json');
 const reportDir = path.join(e2eDir, 'report');
 const nativeReportDir = path.join(e2eDir, 'native-report');
 const nycBin = path.join(rootNodeModules, 'nyc', 'bin', 'nyc.js');
@@ -93,13 +98,23 @@ function emptyInputReason() {
 }
 
 function nativeCoverageFiles() {
-    const shards = fs.readdirSync(e2eDir)
-        .filter(name => /^native-\d+\.json$/.test(name))
-        .sort();
-    if (shards.length > 0) {
-        return shards.map(name => path.join(e2eDir, name));
+    const selection = selectNativeInputs(fs.existsSync(e2eDir) ? fs.readdirSync(e2eDir) : []);
+    if (selection.error) {
+        fail(selection.error);
     }
-    return [path.join(e2eDir, 'native.json')];
+    return selection.files.map(name => path.join(e2eDir, name));
+}
+
+function keyedByResolvedPath(coverage) {
+    return Object.fromEntries(Object.entries(coverage)
+        .map(([file, data]) => [path.resolve(file), data]));
+}
+
+function formatTotals(totals) {
+    return ['statements', 'functions', 'branches']
+        .map(metric => `${metric} ${totals[metric].total - totals[metric].uncovered}/` +
+            `${totals[metric].total}`)
+        .join(', ');
 }
 
 function readMergedRawCoverage(name, files) {
@@ -163,7 +178,10 @@ async function remapRawCoverage(name, raw) {
     const dropped = inputSourceFiles(raw)
         .filter(file => !remappedFiles.has(path.resolve(file)))
         .map(file => path.resolve(file));
-    return {map: mapped, dropped};
+    // Compiled template code without an original position is dropped from
+    // files that do survive, too; measure that partial loss.
+    const loss = remapLoss(keyedByResolvedPath(raw), keyedByResolvedPath(mapped.toJSON()));
+    return {map: mapped, dropped, loss};
 }
 
 function runNyc(args) {
@@ -265,12 +283,14 @@ async function main() {
         'native', readMergedRawCoverage('native', nativeFiles));
     maps.push(nativeRemapped.map);
     droppedByInput.native = nativeRemapped.dropped;
+    const lossByInput = {native: nativeRemapped.loss};
 
     const browserFile = path.join(e2eDir, 'browser.json');
     const browserRemapped = await remapRawCoverage(
         'browser', readRawCoverage('browser', browserFile));
     maps.push(browserRemapped.map);
     droppedByInput.browser = browserRemapped.dropped;
+    lossByInput.browser = browserRemapped.loss;
     // Both raw maps describe the same source positions, but any duplicate
     // position inside one payload must still be folded so the denominators
     // describe real source positions. This also replaces the remap's Infinity
@@ -301,8 +321,34 @@ async function main() {
         fs.rmSync(droppedFile, {force: true});
     }
 
+    // The gate counts only counters with an original source position; report
+    // what the remap left out so the percentages can be read correctly.
+    fs.writeFileSync(remapLossFile, JSON.stringify(lossByInput, null, 2));
+    for (const [input, loss] of Object.entries(lossByInput)) {
+        console.log(`Source-map remap, ${input}: raw ${formatTotals(loss.raw)}; ` +
+            `mapped ${formatTotals(loss.mapped)}; ${loss.files.length} file(s) lost counters.`);
+    }
+    const largest = Object.values(lossByInput).flatMap(loss => loss.files)
+        .map(entry => ({
+            ...entry,
+            lost: entry.raw.statements.total - entry.mapped.statements.total,
+        }))
+        .sort((a, b) => b.lost - a.lost)
+        .slice(0, 10);
+    for (const entry of largest) {
+        console.log(`  partial remap loss: ${relative(entry.file)} statements ` +
+            `${entry.raw.statements.total} (${entry.raw.statements.uncovered} uncovered) -> ` +
+            `${entry.mapped.statements.total} (${entry.mapped.statements.uncovered} uncovered)`);
+    }
+    console.log(`Per-file remap loss: ${relative(remapLossFile)}`);
+
     fs.mkdirSync(e2eDir, {recursive: true});
     fs.writeFileSync(mergedFile, JSON.stringify(finalCoverage.toJSON()));
+    fs.writeFileSync(inputsFile, JSON.stringify(
+        [...nativeFiles, browserFile].map(file => ({
+            name: path.basename(file),
+            mtimeMs: fs.statSync(file).mtimeMs,
+        })), null, 2));
     console.log(`Wrote source-mapped E2E coverage: ${relative(mergedFile)}`);
     console.log(`Source files: native ${maps[0].files().length}, ` +
         `browser ${maps[1].files().length}, merged ${finalCoverage.files().length}.`);

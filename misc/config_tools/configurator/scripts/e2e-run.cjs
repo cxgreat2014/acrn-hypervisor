@@ -19,7 +19,9 @@
  * the desktop.
  */
 const {spawn} = require('node:child_process')
+const fs = require('node:fs')
 const os = require('node:os')
+const path = require('node:path')
 const {
   checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
   stopAllDisplays,
@@ -30,6 +32,18 @@ const attempts = 2
 const args = process.argv.slice(2)
 const options = args.filter(arg => arg.startsWith('-'))
 const files = args.filter(arg => !arg.startsWith('-'))
+
+// A serial coverage run writes native.json. Shard files of an earlier
+// parallel run would make the merge pick those instead (or refuse the mix),
+// so remove them.
+if (process.env.E2E_COVERAGE === 'true') {
+  const e2eDir = path.resolve(__dirname, '..', 'coverage', 'e2e')
+  for (const name of fs.existsSync(e2eDir) ? fs.readdirSync(e2eDir) : []) {
+    if (/^native-\d+\.json$/.test(name)) {
+      fs.rmSync(path.join(e2eDir, name), {force: true})
+    }
+  }
+}
 
 let display
 try {

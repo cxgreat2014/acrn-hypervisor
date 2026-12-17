@@ -85,7 +85,12 @@ fs.mkdirSync(resultsDir, {recursive: true})
 if (coverage) {
     fs.mkdirSync(e2eDir, {recursive: true})
     for (const name of fs.readdirSync(e2eDir)) {
-        if (/^native(-\d+)?\.json$/.test(name) || name === 'browser.json') {
+        // Inputs and every output derived from them, so a run that fails
+        // before merging leaves nothing a later check could mistake for its
+        // result.
+        if (/^native(-\d+)?\.json$/.test(name) || name === 'browser.json' ||
+            ['merged.json', 'merged.inputs.json', 'dropped.json', 'remap-loss.json']
+                .includes(name)) {
             fs.rmSync(path.join(e2eDir, name), {force: true})
         }
     }

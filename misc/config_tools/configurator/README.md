@@ -651,7 +651,14 @@ hit/total counts and percentages. `E2E_COVERAGE_MIN` may raise the minimum but
 cannot lower the committed 95% default. The native suite's own post-run check
 uses `E2E_NATIVE_COVERAGE_MIN` (default 0), so raising the merged gate never
 fails a native-only run. No file is excluded: an uncovered source stays in the
-report and lowers the percentage.
+report and lowers the percentage. Counters without an original source
+position are not counted, though: compiled Vue template code (render
+functions, inline template handlers, `v-if` and ternary branches) often has
+none and is dropped by the source-map remap, which shrinks the denominator.
+`scripts/e2e-coverage.cjs` prints the raw and the remapped totals of each
+input, lists the files that lost the most statements, and writes the
+per-file loss to `coverage/e2e/remap-loss.json`. The loss is reported, not
+enforced, because part of the raw count is compiler-generated code.
 
 Both E2E inputs are canonicalized onto their original start position before
 they are merged. The source-map remap has no end-column data (it emits
@@ -664,12 +671,22 @@ measured by Vitest either, so it cannot disappear from both gates.
 Coverage inputs and reports are separated by directory:
 
 - `coverage/vitest/coverage-final.json`: unit/component input;
-- `coverage/e2e/native.json`: raw native WebDriver input;
+- `coverage/e2e/native.json` (serial runs) or `native-<n>.json` (one per
+  parallel shard): raw native WebDriver input; both at once is refused as a
+  leftover of an earlier run;
 - `coverage/e2e/browser.json`: raw browser input;
 - `coverage/e2e/merged.json`: both E2E inputs remapped once with their embedded
   source maps, canonicalized onto original start positions, and merged;
 - `coverage/e2e/dropped.json`: src files the remap could not resolve, checked by
   the combined gate against the Vitest input;
+- `coverage/e2e/remap-loss.json`: per input, raw and remapped counter totals
+  and every file that lost counters in the remap;
+- `coverage/e2e/merged.inputs.json`: the input files and modification times
+  `merged.json` was built from. `scripts/coverage.cjs` refuses a `merged.json`
+  when any input in `coverage/e2e/` is missing from this record or changed
+  since, for example a shard written by a later run that failed before
+  merging. A parallel coverage run deletes the inputs and these outputs
+  before it starts, and a serial run deletes old shard files;
 - `coverage/e2e/report/`: standalone all-E2E text, HTML, and JSON-summary
   report;
 - `coverage/e2e/native-report/`: native-only source-mapped report for
