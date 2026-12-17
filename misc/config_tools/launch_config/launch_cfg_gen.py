@@ -120,16 +120,17 @@ class LaunchScript:
     def to_string(self):
         s = ""
 
+        # Split the template by characters: a byte offset given to seek()
+        # lands elsewhere when the file has CRLF line endings.
         with open(self.script_template_path, "r") as f:
-            s += f.read(99)
+            template = f.read()
+        s += template[:99]
 
         s += "# Launch script for VM name: "
         s += f"{self._vm_name}\n"
         s += "\n"
 
-        with open(self.script_template_path, "r") as f:
-            f.seek(99,0)
-            s += f.read()
+        s += template[99:]
 
         s += """
 ###

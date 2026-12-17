@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from lxml import etree
 import xmltodict
@@ -426,6 +427,25 @@ class EngineOperationTests(unittest.TestCase):
         )
         for script in result.values():
             self.assertTrue(script.startswith("#!/bin/bash\n"))
+
+    def test_launch_script_does_not_depend_on_template_line_endings(self):
+        # A Windows checkout with core.autocrlf turns the template's LF line
+        # endings into CRLF; the generated scripts must not change.
+        from launch_config.launch_cfg_gen import LaunchScript
+
+        payload = {"board": self.board, "scenario": self.scenario}
+        expected = json.loads(self.call("generateLaunchScript", payload))
+        template = Path(LaunchScript.script_template_path).read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            crlf_template = Path(directory) / "launch_script_template.sh"
+            crlf_template.write_bytes(
+                template.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            )
+            with mock.patch.object(
+                LaunchScript, "script_template_path", str(crlf_template)
+            ):
+                generated = json.loads(self.call("generateLaunchScript", payload))
+        self.assertEqual(expected, generated)
 
     @staticmethod
     def add_virtio_network(vm, interface_name):
