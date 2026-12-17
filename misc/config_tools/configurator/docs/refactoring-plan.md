@@ -10,9 +10,10 @@
   are deliberately not done. 36 of the 40 findings of the 2026-11-24 audit are
   fixed and 4 are deferred (Remaining Work). Every local gate, including both
   coverage gates, passes on `b5b709c1b`, and a fresh checkout builds the
-  `.deb` (section 8). The branch has not been pushed, so
-  CI has not run it, and Windows has not been verified on a Windows host since
-  the worker change
+  `.deb` (section 8). CI passes on the fork at `efc3c1b1a`
+  (run 50064620401): the Linux packages, and on a GitHub Windows Server 2022
+  runner the installers, the WebView2 E2E suite and both installer smoke
+  tests. An install on a physical Windows machine has not been done.
 
 This document records the design, completed implementation phases, and remaining
 work. Current development instructions live in [architecture.md](./architecture.md),
@@ -410,24 +411,39 @@ in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
    `tests/**` from Vitest coverage again as 0.34 did; the combined gate is
    98.22 / 97.92 / 96.66 / 98.38. Keeping E2E template counters through the
    remap (TQ-1 step 4) remains a possible improvement.
-2. **Push the branch and run CI.** `refine_configurator` has never been
-   pushed, so `.github/workflows/configurator.yml` has never run on it. The
-   Linux job runs the unit, lint, typecheck, format, Rust, clippy and Python
-   suites and `make configurator`, but no E2E. The Windows job builds the MSI
-   and NSIS installers, runs the WebView2 E2E suite (now with its own config
-   directory and a disk backup of the real history) against the release
-   binary, and installs, launches and uninstalls both installers. Record the
-   run link and results here.
-3. **Real Windows verification.** Nothing has run on a Windows host since the
-   engine moved into a Web Worker. Install the `configurator-windows` artifact
-   on a clean Windows machine or VM and confirm that the worker loads Pyodide
-   under `http://tauri.localhost`, that a Board imports, that a Scenario saves,
-   and that `yarn test:e2e:windows` leaves
-   `%APPDATA%\.acrn-configurator\config.json` unchanged.
-4. **Remove old local packages.** `build/` in the main tree holds seven
-   `-dirty` packages of about 159 MB each and older clean packages next to
-   the package built from `0bbd99ca1`. Delete the old files once the
-   maintainer confirms.
+2. **Push the branch and run CI (done).** The branch is on the fork
+   (`cxgreat2014/acrn-hypervisor`). Its first Windows runs exposed problems no
+   earlier run could reach; each was fixed with a test that failed first:
+   - `e836c76fb`: CI never built `dist/` before `cargo test`, which embeds it.
+   - `21884b079`: a scope test assumed Linux path resolution; Windows
+     collapses `..` in the text.
+   - `0a3ff9ddb`: `launch_cfg_gen.py` split its template with `read(99)`
+     (characters) and `seek(99)` (bytes), so a CRLF checkout, the Windows
+     default, repeated the end of the header in every generated launch script.
+   - `db13cadc1`, `35beeeedb`, `e62f21eb0`: the `make configurator` and
+     `gen_acrn_deb` clean tests run Linux-only tools (on Windows, `bash`
+     started the WSL launcher); they now run on Linux only.
+   - `05ff9001c`: `tauri-driver` pinned to 2.1.0; 2.2.0 needs Rust 1.92.
+   - `a7e56e172`: E2E failures are printed as check-run annotations, which,
+     unlike the job log, are public.
+   - `efc3c1b1a`: the Windows suite runs on an e2e build, the only build that
+     reads `ACRN_CONFIGURATOR_CONFIG_DIR` (TQ-5); against the release binary it
+     read the runner's empty profile and refused its working folder.
+
+   [Run 50064620401](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50064620401)
+   on `efc3c1b1a` passed every step of both jobs.
+3. **Real Windows verification (partly done).** On the GitHub Windows Server
+   2022 runner, the WebView2 suite passed against the e2e build: the window
+   controls, the Content Security Policy, loading a Board and Scenario through
+   the engine worker under `http://tauri.localhost`, the file IPC scopes and
+   the artifact-name check, with the profile guard confirming that
+   `%APPDATA%\.acrn-configurator\config.json` was unchanged. The MSI and
+   NSIS installers installed, launched and uninstalled. Still not done: an
+   install on a physical Windows machine, and saving a Scenario through the
+   UI there.
+4. **Remove old local packages (done).** The old packages in `build/` were
+   deleted with the maintainer's agreement; only the package of the final
+   build is kept.
 5. **Network-dependent builds (done).** `make configurator` builds only the
    `.deb` (`ca643bf86`), the asset installer keeps verified files and resumes
    (`6ba478194`), and the README documents proxies, pre-seeding and the
@@ -744,7 +760,10 @@ virtual environment active, clean tree.
 | `make configurator` | `0bbd99ca1` | 87 s; `.deb` 13,942,452 bytes with a description and `/usr/share/doc/acrn-configurator/{copyright,THIRD-PARTY-NOTICES}` |
 | Fresh checkout | `0bbd99ca1` | `git clone`, new venv and empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, README steps: first `make configurator` passed; 464 s from clone to `.deb` (13,943,364 bytes); generated `scenario.json` and `allchecks.xsd` identical to the main tree |
 
-Not run: the Windows suite (no Windows host), CI (branch not pushed).
+| CI, Linux packages job | `efc3c1b1a` | Run 50064620401: unit, lint, typecheck, Rust, Python and engine tests; `make configurator`, RPM and AppImage built and verified |
+| CI, Windows installers job (Windows Server 2022) | `efc3c1b1a` | Run 50064620401: the same test steps, MSI and NSIS built, WebView2 E2E suite passed, both installers installed, launched and uninstalled |
+
+Not run: an install on a physical Windows machine.
 
 ## 9. Explicit Non-Goals
 
