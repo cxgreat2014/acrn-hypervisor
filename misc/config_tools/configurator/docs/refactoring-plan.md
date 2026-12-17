@@ -8,10 +8,9 @@
   implemented, including structured Rust command errors (P4) and the P5 engine
   Web Worker with a busy overlay. P5 UI-library consolidation and undo/redo
   are deliberately not done. 36 of the 40 findings of the 2026-11-24 audit are
-  fixed and 4 are deferred (Remaining Work). On `0bbd99ca1` every local gate
-  passes except the combined unit + E2E coverage gate, which the Vitest 4
-  upgrade made count Vue template code (Remaining Work, item 1); a fresh
-  checkout builds the `.deb` (section 8). The branch has not been pushed, so
+  fixed and 4 are deferred (Remaining Work). Every local gate, including both
+  coverage gates, passes on `b5b709c1b`, and a fresh checkout builds the
+  `.deb` (section 8). The branch has not been pushed, so
   CI has not run it, and Windows has not been verified on a Windows host since
   the worker change
 
@@ -399,21 +398,18 @@ Audit status (2026-12-17): of the 40 findings of the 2026-11-24 audit (the 39
 in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
 (item 6). What remains:
 
-1. **Combined coverage gate under Vitest 4 (decision needed).** The DEP-1
-   upgrade moved Vitest from 0.34.6 to 4.1.12, the first release without the
-   tinypool and `@vitest/mocker` advisories. Vitest 4's Istanbul coverage maps
-   compiled Vue template code back into each `.vue` file (VUART.vue: 46
-   statements and 24 functions under 0.34, 87 and 64 under 4.1.12; the same
-   with `@vitejs/plugin-vue` 2.3.4), and it no longer excludes `tests/**`.
-   Unit tests do not render those templates, and the E2E remap drops template
-   counters (`coverage/e2e/remap-loss.json`), so the combined gate fell from
-   99.44 / 97.37 / 99.20 / 99.43 to 89.32 / 94.64 / 74.44 / 89.97 while the
-   standalone E2E gate still passes (97.53 / 95.94 / 98.12 / 97.57). Compiling
-   Vue in non-production mode for coverage builds did not let the E2E remap
-   keep template counters. Options: make the E2E remap keep template
-   counters (TQ-1 step 4), add unit tests that render the field components,
-   scope the unit input to the counters both pipelines can map, or keep
-   Vitest 0.34 and its advisories.
+1. **Combined coverage gate under Vitest 4 (resolved).** The DEP-1 upgrade
+   moved Vitest from 0.34.6 to 4.1.12, the first release without the tinypool
+   and `@vitest/mocker` advisories. Vitest 4's Istanbul coverage maps compiled
+   Vue template code back into each `.vue` file (VUART.vue: 46 statements and
+   24 functions under 0.34, 87 and 64 under 4.1.12), which the unit tests had
+   never rendered and the E2E remap drops, so the combined gate fell to 89.32
+   / 94.64 / 74.44 / 89.97. As the maintainer decided, `b5b709c1b` adds unit
+   tests that render the seven custom field widgets and drive their controls
+   (`tests/frontend/components/field-widgets.spec.js`), and excludes
+   `tests/**` from Vitest coverage again as 0.34 did; the combined gate is
+   98.22 / 97.92 / 96.66 / 98.38. Keeping E2E template counters through the
+   remap (TQ-1 step 4) remains a possible improvement.
 2. **Push the branch and run CI.** `refine_configurator` has never been
    pushed, so `.github/workflows/configurator.yml` has never run on it. The
    Linux job runs the unit, lint, typecheck, format, Rust, clippy and Python
@@ -737,14 +733,14 @@ virtual environment active, clean tree.
 | Check | Code version | Result |
 | --- | --- | --- |
 | `yarn lint` / `yarn typecheck` / `yarn format:check` | `0bbd99ca1` | All exit 0 |
-| `yarn test` (Vitest 4.1.12) | `0bbd99ca1` | 46 files, 384 tests passed |
-| `cargo test` / `cargo test --features e2e` | `37edc4569` (no Rust change since) | 27 passed each; clippy `-D warnings` with and without `e2e` and `cargo fmt --check` clean |
-| `tests/python` | `0bbd99ca1` | 60 OK |
-| Engine tests (`PYTHONPATH=engine/python/src:..`) | `37edc4569` (no engine change since) | 31 OK, 23 golden samples byte-identical |
-| `yarn build:e2e && yarn build:web && yarn test:e2e` | `0bbd99ca1` | 98/98 (native 42 + 44, browser 12), no retries, `realFailures` empty for every job; slowest save-overlay probe 63 ms |
+| `yarn test` (Vitest 4.1.12) | `b5b709c1b` | 47 files, 401 tests passed |
+| `cargo test` / `cargo test --features e2e` | `b5b709c1b` | 27 passed each; clippy `-D warnings` with and without `e2e` and `cargo fmt --check` clean |
+| `tests/python` | `b5b709c1b` | 60 OK |
+| Engine tests (`PYTHONPATH=engine/python/src:..`) | `b5b709c1b` | 31 OK, 23 golden samples byte-identical |
+| `yarn build:e2e && yarn build:web && yarn test:e2e` | `b5b709c1b` | 98/98 (native 41 + 45, browser 12), no retries, `realFailures` empty for every job; slowest save-overlay probe 46 ms |
 | Window-control mutation checks | `37edc4569` | Without `core:window:allow-maximize` the maximize test fails ("Timed out waiting for the window to report maximized"); without `core:window:allow-minimize` the minimize test fails ("...report minimized"); restored, both pass |
 | Stale E2E coverage input | `0bbd99ca1` | After touching `coverage/e2e/native-0.json`, `node scripts/coverage.cjs check` fails with "E2E input(s) changed or were not merged"; a re-merge clears it |
-| `yarn test:coverage` | `37edc4569` | E2E gate passes 97.53 / 95.94 / 98.12 / 97.57; **combined gate fails** 89.32 / 94.64 / 74.44 / 89.97 (Remaining Work, item 1) |
+| `yarn test:coverage` | `b5b709c1b` | Exit 0; E2E gate 97.53 / 95.94 / 98.12 / 97.57; combined gate 98.22 / 97.92 / 96.66 / 98.38 (on `37edc4569`, before the widget tests, the combined gate failed at 89.32 / 94.64 / 74.44 / 89.97; Remaining Work, item 1) |
 | `make configurator` | `0bbd99ca1` | 87 s; `.deb` 13,942,452 bytes with a description and `/usr/share/doc/acrn-configurator/{copyright,THIRD-PARTY-NOTICES}` |
 | Fresh checkout | `0bbd99ca1` | `git clone`, new venv and empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, README steps: first `make configurator` passed; 464 s from clone to `.deb` (13,943,364 bytes); generated `scenario.json` and `allchecks.xsd` identical to the main tree |
 
