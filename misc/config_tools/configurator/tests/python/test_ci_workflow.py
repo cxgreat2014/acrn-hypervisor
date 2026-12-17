@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -145,6 +146,7 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertIn('sys.exit(1)', tail,
                       'a missing Configurator .deb must exit non-zero')
 
+    @unittest.skipUnless(shutil.which('make'), 'the configurator target needs GNU make')
     def test_configurator_target_fails_without_yarn_or_cargo(self):
         # Without the tools the target cannot build a package, so make must
         # not report success with no .deb in build/.
