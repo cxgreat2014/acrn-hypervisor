@@ -464,6 +464,42 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
     assert.ok(Array.isArray(scenario.vm) && scenario.vm.length > 0)
   })
 
+  // Continues from the Scenario the previous test loaded.
+  e2eTest('saves the Scenario and launch scripts through the UI', async () => {
+    const scenarioPath = path.join(workingFolder, 'scenario.xml')
+    const before = await fs.readFile(scenarioPath, 'utf8')
+    await clickByText(driver, 'button', 'Save Scenario and Launch Scripts')
+    await waitUntil(async () =>
+      (await driver.findElements('.modal.show')).length > 0 ||
+      (await driver.alertText()) !== null, {timeout: 120000, message: 'the save result'})
+    assert.equal(await driver.alertText(), null, 'saving must not raise an alert')
+    await waitForBody(driver, text => text.includes('All files successfully saved'), {
+      timeout: 60000,
+      message: 'the save to report success',
+    })
+    await clickByText(driver, '.modal.show .modal-footer button', 'OK')
+
+    const saved = await fs.readFile(scenarioPath, 'utf8')
+    assert.notEqual(saved, before, 'the save must rewrite scenario.xml')
+    for (const name of ['ACRN_Service_VM', 'POST_STD_VM1', 'POST_STD_VM2']) {
+      assert.ok(saved.includes(`<name>${name}</name>`), `scenario.xml must keep ${name}`)
+    }
+    const summary = await fs.readFile(path.join(workingFolder, 'config_summary.rst'), 'utf8')
+    assert.ok(summary.length > 0, 'config_summary.rst must not be empty')
+    const launchScripts = (await fs.readdir(workingFolder))
+      .filter(name => /^launch.*\.sh$/.test(name)).sort()
+    assert.deepEqual(launchScripts, ['launch_user_vm_id1.sh', 'launch_user_vm_id2.sh'])
+    // A Windows checkout has CRLF line endings; the generated header must
+    // still match the LF golden file line for line.
+    const golden = await fs.readFile(path.join(repositoryRoot, 'misc', 'config_tools', 'configurator',
+      'engine', 'python', 'tests', 'golden', 'artifacts', 'nuc11tnbi5', 'hybrid_launch_2user_vm',
+      'launch', 'launch_user_vm_id1.sh'), 'utf8')
+    const script = await fs.readFile(path.join(workingFolder, 'launch_user_vm_id1.sh'), 'utf8')
+    const header = text => text.replace(/\r\n/g, '\n').split('\n').slice(0, 12)
+    assert.deepEqual(header(script), header(golden),
+      'the launch script header must match the golden file')
+  })
+
   e2eTest('confines file IPC to the approved working folder', async () => {
     // Grant the workspace explicitly: this test must not depend on the
     // navigation side effect of the preceding test for filtered or reordered
