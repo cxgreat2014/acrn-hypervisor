@@ -41,6 +41,13 @@ and prints the package to install. `E2E_DISPLAY` selects the display:
 For example, `E2E_DISPLAY=host yarn test:e2e` runs on the current desktop as
 before. Windows ignores the variable and always uses the desktop.
 
+The window-control tests in `configurator.e2e.js` read the native window
+state through the window plugin. With `openbox` they assert that maximize
+reports a maximized 1920x1080 window, that restore returns to the original
+size, and that minimize reports a minimized window whose maximized state the
+maximize button still toggles (openbox keeps the window minimized). With `xvfb` and `host` they only assert that no window call was
+rejected, because those displays do not change the window the same way.
+
 ### How the private display works
 
 - **Display number.** The helper scans upward from `:90` for a number that

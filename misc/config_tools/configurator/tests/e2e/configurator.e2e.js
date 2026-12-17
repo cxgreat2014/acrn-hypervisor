@@ -8,6 +8,7 @@ import path from 'node:path'
 import {after, before, describe, test as nodeTest} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import coverageLib from 'istanbul-lib-coverage'
+import e2eDisplay from '../../scripts/e2e-display.cjs'
 import {readEngineWorkerCoverage} from './engineCoverage.js'
 import {createShardFilter} from './shard.js'
 import {waitUntil as rawWaitUntil, WebDriverClient} from './webdriver.js'
@@ -102,6 +103,38 @@ async function clickElement(driver, element, {selector, text, root} = {}) {
             `, [element])
         }
     }
+}
+
+// Only the default display (private Xvfb + openbox) has a window manager, so
+// only there do maximize, restore and minimize change the native window
+// (scripts/README.md). The window tests assert sizes and states there.
+const windowManaged = e2eDisplay.displayMode() === 'openbox'
+
+// Native window state through the window plugin, plus the viewport size.
+async function windowState(driver) {
+    return driver.executeScript(`
+        const internals = window.__TAURI_INTERNALS__;
+        const label = internals.metadata.currentWindow.label;
+        return Promise.all([
+            internals.invoke('plugin:window|is_maximized', {label}),
+            internals.invoke('plugin:window|is_minimized', {label}),
+        ]).then(([maximized, minimized]) => ({
+            maximized, minimized, width: window.innerWidth, height: window.innerHeight
+        }));
+    `)
+}
+
+async function diagnosticsMark(driver) {
+    return driver.executeScript('return (window.__e2eDiagnostics || []).length')
+}
+
+// Unhandled promise rejections logged since `since`. ControlBar does not await
+// the window calls, so a denied window permission only shows up here.
+async function newRejections(driver, since) {
+    return driver.executeScript(`
+        return (window.__e2eDiagnostics || []).slice(arguments[0])
+            .filter(message => message.startsWith('unhandledrejection:'));
+    `, [since])
 }
 
 // Wait until the viewport size has stayed the same for three consecutive
@@ -1415,18 +1448,46 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         const controls = await driver.findElements('.controlButtons > *')
         // Release builds omit the developer-tools button.
         assert.equal(controls.length, 3)
-        await driver.click(controls[1])
-        await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
-            message: 'the application to remain responsive after changing window size'
-        })
         await waitForSettledViewport(driver)
+        const initial = await windowState(driver)
+        const mark = await diagnosticsMark(driver)
+        if (windowManaged) {
+            assert.equal(initial.maximized, false, 'the window must start restored')
+        }
         await driver.click(controls[1])
-        await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
-            message: 'the application to remain responsive after restoring window size'
-        })
+        if (windowManaged) {
+            await waitUntil(async () => (await windowState(driver)).maximized, {
+                message: 'the window to report maximized'
+            })
+        }
+        await waitForSettledViewport(driver)
+        if (windowManaged) {
+            const maximized = await windowState(driver)
+            assert.deepEqual([maximized.width, maximized.height], [1920, 1080],
+                'a maximized window must fill the 1920x1080 private display')
+        }
+        assert.deepEqual(await newRejections(driver, mark), [],
+            'maximizing must not reject a window call')
+        assert.ok((await driver.bodyText()).includes('Open Folder'),
+            'the application must remain responsive after changing window size')
+        await driver.click(controls[1])
+        if (windowManaged) {
+            await waitUntil(async () => !(await windowState(driver)).maximized, {
+                message: 'the window to report restored'
+            })
+        }
         // The next test in this shard clicks by coordinates; let the window
         // manager finish resizing first so the click is not lost.
         await waitForSettledViewport(driver)
+        if (windowManaged) {
+            const restored = await windowState(driver)
+            assert.deepEqual([restored.width, restored.height], [initial.width, initial.height],
+                'restoring must return to the original window size')
+        }
+        assert.deepEqual(await newRejections(driver, mark), [],
+            'restoring must not reject a window call')
+        assert.ok((await driver.bodyText()).includes('Open Folder'),
+            'the application must remain responsive after restoring window size')
     })
 
     test('creates a new working folder, imports a Board, and saves a new Scenario', async () => {
@@ -4525,19 +4586,41 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         `)
         assert.equal(devtoolsResult, 'no-op',
             'the release devtools command must be a harmless no-op')
-        await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[0].click();
-        `)
-        await new Promise(resolve => setTimeout(resolve, 500))
-        await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[1].click();
-        `)
-        await new Promise(resolve => setTimeout(resolve, 500))
-        await driver.executeScript(`
-            document.querySelectorAll('.controlButtons > *')[1].click();
-        `)
+        const mark = await diagnosticsMark(driver)
+        const clickControl = index => driver.executeScript(`
+            document.querySelectorAll('.controlButtons > *')[arguments[0]].click();
+        `, [index])
+        // Without a window manager these clicks change nothing, so there is
+        // no state to wait for; give each call time to settle instead.
+        const settle = () => new Promise(resolve => setTimeout(resolve, 500))
+        await clickControl(0)
+        if (windowManaged) {
+            await waitUntil(async () => (await windowState(driver)).minimized, {
+                message: 'the window to report minimized'
+            })
+        } else {
+            await settle()
+        }
+        // openbox keeps an iconified window minimized when it is maximized or
+        // restored; the maximize button toggles the maximized state only.
+        await clickControl(1)
+        if (windowManaged) {
+            await waitUntil(async () => (await windowState(driver)).maximized, {
+                message: 'the minimized window to report maximized'
+            })
+        } else {
+            await settle()
+        }
+        await clickControl(1)
+        if (windowManaged) {
+            await waitUntil(async () => !(await windowState(driver)).maximized, {
+                message: 'the minimized window to report restored'
+            })
+        }
         await waitUntil(async () => (await driver.bodyText()).includes('Open Folder'), {
             message: 'the application to remain responsive after minimizing and restoring'
         })
+        assert.deepEqual(await newRejections(driver, mark), [],
+            'minimizing and restoring must not reject a window call')
     })
 })
