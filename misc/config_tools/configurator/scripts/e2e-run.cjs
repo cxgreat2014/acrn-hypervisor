@@ -26,7 +26,7 @@ const {
   checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
   stopAllDisplays,
 } = require('./e2e-display.cjs')
-const {retryDecision, tapFailures} = require('./e2e-retry.cjs')
+const {githubAnnotations, retryDecision, tapFailures} = require('./e2e-retry.cjs')
 
 const attempts = 2
 const args = process.argv.slice(2)
@@ -113,7 +113,13 @@ async function runFile(file) {
     if (result.status === 0 && !failedTests) {
       return 0
     }
-    const decision = retryDecision(tapFailures(result.stdout), output)
+    const failures = tapFailures(result.stdout)
+    const decision = retryDecision(failures, output)
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      for (const line of githubAnnotations(failures, output)) {
+        console.log(line)
+      }
+    }
     if (!decision.retry) {
       console.error('E2E failed without a lost WebDriver session; not retrying.')
       if (decision.realFailures.length > 0) {

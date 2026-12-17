@@ -92,4 +92,32 @@ function retryDecision(failures, output) {
     return {retry: SESSION_LOSS.test(String(output)), realFailures}
 }
 
-module.exports = {SESSION_LOSS, reportedFailures, retryDecision, tapFailures}
+const MAX_ANNOTATIONS = 10
+const MAX_MESSAGE = 4000
+const TAIL_LINES = 40
+
+function escapeData(text) {
+    return String(text).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+}
+
+function escapeProperty(text) {
+    return escapeData(text).replace(/:/g, '%3A').replace(/,/g, '%2C')
+}
+
+/**
+ * GitHub Actions error annotations for a failed run: one per failed test
+ * (at most 10, each message cut to 4000 characters), or, when no test was
+ * reported, the last 40 lines of the output. Annotations can be read from
+ * the public check-run API, unlike the job log.
+ */
+function githubAnnotations(failures, output) {
+    if (failures.length === 0) {
+        const tail = String(output).trimEnd().split(/\r?\n/).slice(-TAIL_LINES).join('\n')
+        return [`::error title=E2E run failed before reporting a test::${escapeData(tail.slice(-MAX_MESSAGE))}`]
+    }
+    return failures.slice(0, MAX_ANNOTATIONS).map(failure =>
+        `::error title=${escapeProperty(`E2E failure: ${failure.name}`)}::`
+        + escapeData(String(failure.error || '').slice(0, MAX_MESSAGE)))
+}
+
+module.exports = {SESSION_LOSS, githubAnnotations, reportedFailures, retryDecision, tapFailures}
