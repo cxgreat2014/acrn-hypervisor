@@ -342,7 +342,10 @@ commands (`pick_workspace`, `approve_workspace`, `open_workspace`,
 Security Policy declared in `src-tauri/tauri.conf.json`. The `e2e_*` commands
 and `force_reset`, which clears the history for the WebDriver suite, are
 compiled only with the `e2e` Cargo feature (`yarn build:e2e`) and are inert
-unless the application is also started with `ACRN_CONFIGURATOR_E2E=1`.
+unless the application is also started with `ACRN_CONFIGURATOR_E2E=1`. Such a
+run also reads its config directory from `ACRN_CONFIGURATOR_CONFIG_DIR` when
+that is set, so the Windows suite never touches the user's roaming profile;
+release builds always use the platform config directory.
 
 ### 6.1 Command Error Contract
 

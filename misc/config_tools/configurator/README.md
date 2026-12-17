@@ -532,8 +532,11 @@ matrix are in [`scripts/README.md`](scripts/README.md).
 The native suite uses temporary working directories. The Linux suite also
 isolates the home and configuration directories through `XDG_CONFIG_HOME`. On
 Windows the application resolves its history through the roaming known folder,
-which ignores `APPDATA`/`USERPROFILE` overrides, so the Windows suite stages its
-history in the real roaming profile and restores the previous file afterwards.
+which ignores `APPDATA`/`USERPROFILE` overrides, so the Windows suite points
+the E2E build at a temporary directory with `ACRN_CONFIGURATOR_CONFIG_DIR`
+and checks that the real `%APPDATA%\.acrn-configurator\config.json` is
+unchanged afterwards. Only builds with the `e2e` Cargo feature started with
+`ACRN_CONFIGURATOR_E2E=1` read that variable.
 File and folder chooser interactions are automated at the native IPC boundary;
 Board and Scenario discovery, validation, and writes still use the real backend.
 No manual interaction with an operating-system file dialog is required.

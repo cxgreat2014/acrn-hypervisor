@@ -26,15 +26,6 @@ function delay(milliseconds) {
   return new Promise(resolve => setTimeout(resolve, milliseconds))
 }
 
-async function pathExists(target) {
-  try {
-    await fs.access(target)
-    return true
-  } catch {
-    return false
-  }
-}
-
 function waitForExit(child, timeout) {
   return new Promise(resolve => {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
@@ -174,8 +165,8 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
   let outsideFile
   let historyDirectory
   let configPath
-  let previousConfig = null
-  let historyDirectoryExisted = false
+  let profileConfigPath = null
+  let profileConfigBefore = null
   let failed = false
   let preservingTemporaryRoot = false
 
@@ -249,26 +240,20 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
     }
   }
 
-  async function restoreConfig() {
-    if (!configPath) {
-      return
-    }
+  // The real roaming-profile history must not change: the application gets
+  // its own config directory through ACRN_CONFIGURATOR_CONFIG_DIR.
+  async function profileConfigSnapshot() {
     try {
-      if (previousConfig !== null) {
-        await writeFileWithRetry(configPath, previousConfig)
-      } else {
-        await fs.rm(configPath, {force: true, maxRetries: 10, retryDelay: 200})
-      }
-      if (!historyDirectoryExisted) {
-        await fs.rm(historyDirectory, {
-          recursive: true,
-          force: true,
-          maxRetries: 10,
-          retryDelay: 200,
-        })
-      }
+      const [contents, stat] = await Promise.all([
+        fs.readFile(profileConfigPath),
+        fs.stat(profileConfigPath),
+      ])
+      return {contents: contents.toString('base64'), mtimeMs: stat.mtimeMs}
     } catch (error) {
-      console.error(`Could not restore the Configurator history at ${configPath}: ${error.message}`)
+      if (error.code !== 'ENOENT') {
+        throw error
+      }
+      return null
     }
   }
 
@@ -289,24 +274,17 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       await fs.writeFile(outsideFile, '<acrn-config/>')
 
       // dirs::config_dir() resolves FOLDERID_RoamingAppData through
-      // SHGetKnownFolderPath, which ignores APPDATA/LOCALAPPDATA/USERPROFILE
-      // overrides. Stage the history in the real roaming profile (backed up and
-      // restored in after()) so the application can find it.
-      const appData = process.env.APPDATA
-      if (!appData) {
-        throw new Error('APPDATA is not set; cannot locate the Configurator history directory.')
+      // SHGetKnownFolderPath, which ignores APPDATA overrides, so the E2E
+      // build reads its config directory from ACRN_CONFIGURATOR_CONFIG_DIR
+      // instead and the developer's own history is never touched. Record the
+      // real history file to check that in after().
+      if (process.env.APPDATA) {
+        profileConfigPath = path.join(process.env.APPDATA, '.acrn-configurator', 'config.json')
+        profileConfigBefore = await profileConfigSnapshot()
       }
-      historyDirectory = path.join(appData, '.acrn-configurator')
+      const configBase = path.join(temporaryRoot, 'config')
+      historyDirectory = path.join(configBase, '.acrn-configurator')
       configPath = path.join(historyDirectory, 'config.json')
-      historyDirectoryExisted = await pathExists(historyDirectory)
-      try {
-        previousConfig = await fs.readFile(configPath, 'utf8')
-      } catch (error) {
-        if (error.code !== 'ENOENT') {
-          throw error
-        }
-        previousConfig = null
-      }
       await fs.mkdir(historyDirectory, {recursive: true})
       await writeFileWithRetry(configPath, JSON.stringify({
         history: {
@@ -330,6 +308,7 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
         env: {
           ...process.env,
           ACRN_CONFIGURATOR_E2E: '1',
+          ACRN_CONFIGURATOR_CONFIG_DIR: configBase,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -397,7 +376,10 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       await driver.close().catch(() => {})
     }
     await stopDriverProcess()
-    await restoreConfig()
+    if (profileConfigPath) {
+      assert.deepEqual(await profileConfigSnapshot(), profileConfigBefore,
+        `the E2E suite must not change ${profileConfigPath}`)
+    }
     if (!temporaryRoot) {
       return
     }

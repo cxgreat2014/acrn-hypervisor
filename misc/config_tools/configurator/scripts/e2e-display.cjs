@@ -26,7 +26,7 @@
  */
 'use strict'
 
-const {spawn} = require('node:child_process')
+const {spawn, spawnSync} = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -376,8 +376,23 @@ function descendants(pid) {
     return result
 }
 
+/**
+ * The command that stops a whole process tree where /proc does not exist:
+ * taskkill on Windows (signals there end only the direct child). Null on
+ * platforms that use the /proc walk.
+ */
+function treeKillCommand(platform, pid) {
+    return platform === 'win32' ? ['taskkill', ['/PID', String(pid), '/T', '/F']] : null
+}
+
 /** Send `signal` to a process and all of its descendants. */
 function signalTree(pid, signal) {
+    const command = treeKillCommand(process.platform, pid)
+    if (command) {
+        // Windows has no graceful signal for a tree; end it at once.
+        spawnSync(command[0], command[1], {stdio: 'ignore', timeout: STOP_TIMEOUT_MS})
+        return
+    }
     for (const target of [pid, ...descendants(pid)]) {
         try {
             process.kill(target, signal)
@@ -403,4 +418,5 @@ module.exports = {
     signalTree,
     startDisplay,
     stopAllDisplays,
+    treeKillCommand,
 }

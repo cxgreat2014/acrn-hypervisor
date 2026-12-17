@@ -44,6 +44,35 @@ impl ConfigData {
     }
 }
 
+/// Directory that holds `.acrn-configurator`: the E2E override, the user's
+/// config directory, or the home directory, in that order.
+fn config_base_dir(
+    e2e_override: Option<PathBuf>,
+    system: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    e2e_override.or(system).or(home)
+}
+
+/// The WebDriver suites keep their history out of the user's profile:
+/// Windows resolves the config directory through SHGetKnownFolderPath, which
+/// ignores APPDATA. Only E2E builds started with ACRN_CONFIGURATOR_E2E=1 read
+/// ACRN_CONFIGURATOR_CONFIG_DIR.
+#[cfg(feature = "e2e")]
+fn e2e_config_override() -> Option<PathBuf> {
+    if std::env::var("ACRN_CONFIGURATOR_E2E").as_deref() != Ok("1") {
+        return None;
+    }
+    std::env::var_os("ACRN_CONFIGURATOR_CONFIG_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+#[cfg(not(feature = "e2e"))]
+fn e2e_config_override() -> Option<PathBuf> {
+    None
+}
+
 fn is_separator(c: char) -> bool {
     c == '/' || c == std::path::MAIN_SEPARATOR
 }
@@ -83,17 +112,15 @@ impl UserConfig {
     }
 
     fn ensure_config_file() -> CommandResult<PathBuf> {
-        let config_base = match dirs::config_dir() {
+        let system = dirs::config_dir();
+        if system.is_none() {
+            log::info!("get config_dir error! fallback to get home_dir.");
+        }
+        let config_base = match config_base_dir(e2e_config_override(), system, dirs::home_dir()) {
             None => {
-                log::info!("get config_dir error! fallback to get home_dir.");
-                match dirs::home_dir() {
-                    None => {
-                        return Err(CommandError::ConfigUnavailable(
-                            "get config_dir and home_dir error!".to_string(),
-                        ));
-                    }
-                    Some(path) => path,
-                }
+                return Err(CommandError::ConfigUnavailable(
+                    "get config_dir and home_dir error!".to_string(),
+                ));
             }
             Some(path) => path,
         };
@@ -281,6 +308,41 @@ mod tests {
         );
         assert!(config.get_history(HistoryType::WorkingFolder).is_empty());
         assert!(config.get_history(HistoryType::Scenario).is_empty());
+    }
+
+    #[test]
+    fn config_base_prefers_the_e2e_override() {
+        assert_eq!(
+            config_base_dir(
+                Some(PathBuf::from("/e2e/config")),
+                Some(PathBuf::from("/home/u/.config")),
+                Some(PathBuf::from("/home/u")),
+            ),
+            Some(PathBuf::from("/e2e/config"))
+        );
+    }
+
+    #[test]
+    fn config_base_falls_back_to_system_then_home() {
+        assert_eq!(
+            config_base_dir(
+                None,
+                Some(PathBuf::from("/home/u/.config")),
+                Some(PathBuf::from("/home/u")),
+            ),
+            Some(PathBuf::from("/home/u/.config"))
+        );
+        assert_eq!(
+            config_base_dir(None, None, Some(PathBuf::from("/home/u"))),
+            Some(PathBuf::from("/home/u"))
+        );
+        assert_eq!(config_base_dir(None, None, None), None);
+    }
+
+    #[cfg(not(feature = "e2e"))]
+    #[test]
+    fn override_is_ignored_without_the_e2e_feature() {
+        assert_eq!(e2e_config_override(), None);
     }
 
     #[test]
