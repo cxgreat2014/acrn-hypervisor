@@ -10,10 +10,11 @@
   are deliberately not done. 36 of the 40 findings of the 2026-11-24 audit are
   fixed and 4 are deferred (Remaining Work). Every local gate, including both
   coverage gates, passes on `b5b709c1b`, and a fresh checkout builds the
-  `.deb` (section 8). CI passes on the fork at `132eb867c`
-  (run 50090232363): the Linux packages, and on a GitHub Windows Server 2022
+  `.deb` (section 8). CI passes on the fork at `0b8edfc73`
+  (run 50100168997): the Linux packages; on a GitHub Windows Server 2022
   runner the installers, the WebView2 E2E suite and both installer smoke
-  tests. The same suite and an NSIS install also pass on a Windows 11 PC
+  tests; and on a clean GitHub Windows 11 runner an install of the same
+  installers. The suite and an NSIS install also pass on a Windows 11 PC
   (Remaining Work, item 3).
 
 This document records the design, completed implementation phases, and remaining
@@ -441,9 +442,16 @@ in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
      prints the spec reporter even when its output is piped, which left the
      runner without failed tests to classify (TQ-2 follow-up).
 
-   [Run 50090232363](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50090232363)
-   on `132eb867c` passed every step of both jobs.
-3. **Real Windows verification (done, with the limits below).**
+   - `0b8edfc73`: a third job installs the uploaded installers on the GitHub
+     Windows 11 runner.
+
+   [Run 50100168997](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50100168997)
+   on `0b8edfc73` passed every step of all three jobs.
+3. **Real Windows verification (done).**
+   - CI, GitHub Windows 11 runner (`windows-11-arm`, a clean VM): the MSI and
+     NSIS installers built by the same run were downloaded, installed,
+     launched (still running after 20 s, window open) and uninstalled. The
+     x64 application runs under emulation there.
    - CI, GitHub Windows Server 2022 runner (a clean VM): the seven-test
      WebView2 suite passed against the e2e build, and the MSI and NSIS
      installers built in the same job installed, launched and uninstalled.
@@ -460,10 +468,9 @@ in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
      installed for the current user, the installed application ran for 15 s
      with its window and its WebView2 process, and the uninstaller removed the
      files and the registry entry.
-   - Not covered: the installers built by CI were not installed on Windows 11
-     (downloading a CI artifact needs a GitHub login), the MSI was not
-     installed on Windows 11 (it needs elevation), and the PC is a developer
-     machine, not a clean one.
+   - Not covered: the WebView2 suite has not run against an installed
+     release build (it needs the e2e build), and the Windows 11 PC is a
+     developer machine, not a clean one.
 4. **Remove old local packages (done).** The old packages in `build/` were
    deleted with the maintainer's agreement; only the package of the final
    build is kept.
@@ -787,8 +794,7 @@ virtual environment active, clean tree.
 | CI, Windows installers job (Windows Server 2022) | `132eb867c` | Run 50090232363: the same test steps, MSI and NSIS built, WebView2 E2E suite 7/7, both installers installed, launched and uninstalled |
 | Windows suite on a Windows 11 PC (build 26300, Node 24.14.0) | `132eb867c` (binary built from `ab4c0e5d2`; no Rust or frontend change since) | 7/7 from the normal temporary folder and from an 8.3 short path; real `config.json` unchanged |
 | NSIS install on the same PC | `4ebd879e5` (same Rust and frontend code) | Silent install, 15 s run with window and WebView2 process, silent uninstall; files and registry entry removed |
-
-Not run: the CI-built installers and the MSI on Windows 11 (Remaining Work, item 3).
+| CI, Windows 11 installer check (`windows-11-arm`) | `0b8edfc73` | Run 50100168997: the MSI and NSIS installers of the same run installed, launched with their window and uninstalled |
 
 ## 9. Explicit Non-Goals
 
