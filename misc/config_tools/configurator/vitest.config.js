@@ -17,5 +17,10 @@ export default defineConfig({
     // Vitest 1 stopped escaping quotes in string snapshots. Keep the format the
     // golden snapshots were recorded in, so they stay byte-identical.
     snapshotFormat: { escapeString: true },
+    coverage: {
+      // Vitest 0.34 excluded test code from coverage by default; Vitest 4 does
+      // not. Test helpers are not product code, so keep them out of the gate.
+      exclude: ['tests/**'],
+    },
   },
 })
