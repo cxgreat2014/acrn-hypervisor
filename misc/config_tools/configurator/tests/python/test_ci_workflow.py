@@ -67,6 +67,8 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertIn('timeout-minutes:', job)
         self.assertRegex(job, r'actions/download-artifact@[0-9a-f]{40}')
         self.assertIn('name: configurator-windows', job)
+        # Notices are public; the job log needs a GitHub login.
+        self.assertEqual(job.count('::notice title='), 2)
         for text in ['msiexec.exe', "'/S'", 'uninstall.exe']:
             self.assertIn(text, job)
 

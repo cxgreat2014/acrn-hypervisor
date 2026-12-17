@@ -448,8 +448,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Get-CimInstance Win32_OperatingSystem |
-            ForEach-Object { "$($_.Caption) build $($_.BuildNumber) $($_.OSArchitecture)" }
+          # Notices are public; the job log needs a GitHub login.
+          Get-CimInstance Win32_OperatingSystem | ForEach-Object {
+            "::notice title=Installer check host::$($_.Caption) build $($_.BuildNumber) $($_.OSArchitecture)"
+          }
 
           function Test-Launch([string]$exe) {
             $process = Start-Process -FilePath $exe -PassThru
@@ -457,7 +459,7 @@ jobs:
             $process.Refresh()
             if ($process.HasExited) { throw "$exe exited during the smoke test." }
             if (-not $process.MainWindowTitle) { throw "$exe did not open a window." }
-            "Window: $($process.MainWindowTitle)"
+            "::notice title=Installed application ran::$exe, window '$($process.MainWindowTitle)'"
             taskkill.exe /PID $process.Id /T /F | Out-Null
             Start-Sleep -Seconds 3
           }
