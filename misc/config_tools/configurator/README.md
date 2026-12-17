@@ -50,8 +50,9 @@ page thread. For developers this means:
   synchronous variant.
 - The worker runs one Python call at a time, in the order the requests were
   sent, so results arrive in request order. While a call runs, the page keeps
-  rendering and handling input (in a measurement, a native save took 2.8 s in
-  the worker while the page answered every probe within 54 ms). A long call
+  rendering and handling input (in a measurement taken before the worker was
+  integrated, with a separate spike script, a native save took 2.8 s in the
+  worker while the page answered every probe within 54 ms). A long call
   still delays every engine request queued behind it.
 - An engine call cannot be aborted. If the user changes the Board, the
   document, or the active VM while a call is in flight, the result must be
@@ -614,6 +615,8 @@ The following environment variables override defaults:
 | `TAURI_E2E_BINARY` | Configurator application under test | `src-tauri/target/release/acrn-configurator[.exe]` |
 | `TAURI_DRIVER` | Tauri WebDriver adapter | `tauri-driver` |
 | `WEBKIT_WEBDRIVER` | Linux native WebKit driver | `WebKitWebDriver` |
+| `MINIBROWSER_BINARY` | Browser suite executable | `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser`, installed with `libwebkit2gtk-4.1-dev` on Debian and Ubuntu x86_64; set it on other architectures or layouts |
+| `BROWSER_E2E_DIST` | Browser bundle directory the browser suite serves | `dist/` |
 | `MSEDGEDRIVER` | Windows WebView2 driver; set an absolute path because `tauri-driver` does not search `PATH` for an explicit `--native-driver` value | unset, so `tauri-driver` searches `PATH` for `msedgedriver.exe` |
 
 ### Measure unit and E2E coverage

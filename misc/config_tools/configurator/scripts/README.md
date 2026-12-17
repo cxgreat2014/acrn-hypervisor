@@ -34,7 +34,7 @@ and prints the package to install. `E2E_DISPLAY` selects the display:
 
 | `E2E_DISPLAY` | Display | Use |
 | --- | --- | --- |
-| `openbox` (default) | Private Xvfb + openbox per job | Normal local and CI runs |
+| `openbox` (default) | Private Xvfb + openbox per job | Normal local runs (CI runs no Linux E2E; only the Windows job runs E2E, on the desktop) |
 | `xvfb` | Private Xvfb per job, no window manager | Diagnosis only; maximize/restore are no-ops |
 | `host` | The caller's `DISPLAY` / `WAYLAND_DISPLAY`, unchanged | Debugging: watch the windows on the desktop (for example WSLg) |
 

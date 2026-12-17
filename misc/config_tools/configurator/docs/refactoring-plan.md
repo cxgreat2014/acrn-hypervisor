@@ -490,18 +490,23 @@ The toolchain uses standard locations (legacy isolated paths are fallback only, 
 
 Earlier isolated installation directories were removed, reclaiming approximately 4.9 GB: `~/.local/node-v22.14.0`, `~/.local/node-v22.22.2`, `~/.local/acrn-cargo`, `~/.local/acrn-rustup`, `~/.local/acrn-target`, and `~/.local/opt/`. `~/.local/` now retains only `bin`, `share`, and the venv still in use. Standard reinstallation uses the official Node tarball under `/usr/local`, rustup defaults (`~/.cargo` + `~/.rustup`), and `tauri-driver` in `/usr/local/bin`.
 
-Wrapper scripts (installed under `~/.local/bin/`, outside the repository):
+Run the suites directly, from `misc/config_tools/configurator` in a login
+shell with the venv activated (from Windows, prefix a command with
+`wsl -d Ubuntu-24.04 -- bash -lc`):
 
 ```bash
 # Frontend unit/component tests (Vitest)
-MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- bash -lc 'bash ~/.local/bin/acrn-vitest'
+yarn test
 
 # Rust unit tests
-MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- bash -lc 'bash ~/.local/bin/acrn-cargo-test'
+cargo test --manifest-path src-tauri/Cargo.toml
 
-# Run yarn in the configurator directory (corepack, Yarn Classic 1.22)
-MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- bash -lc 'bash ~/.local/bin/acrn-yarn test'
+# Engine tests against the sources, not the venv's installed acrn-config-tools
+PYTHONPATH=engine/python/src:.. python -m unittest discover -s engine/python/tests -p "test_*.py"
 ```
+
+Earlier measurements below name `~/.local/bin/acrn-*` wrapper scripts. Those
+were local conveniences outside the repository; the commands above do the same.
 
 Frontend static checks from `misc/config_tools/configurator`:
 
@@ -693,7 +698,7 @@ documentation only. No E2E suite used the WSLg desktop after `4b081622d`.
 | Unit and component tests | `yarn test` | `60677f00f` | 40 files, 325/325 passed |
 | Rust tests and format | `cargo test --manifest-path src-tauri/Cargo.toml`; `cargo fmt --check` | `60677f00f` | 15 passed, 0 failed; format clean |
 | Rust with the E2E feature and clippy | `cargo test --features e2e`; `cargo clippy --all-targets -- -D warnings` with and without `--features e2e` | `a959029ca` (no file under `src-tauri/` changed since) | 15 passed; clippy clean in both configurations |
-| Engine Python suite | `python -m unittest discover -s engine/python/tests -p "test_*.py"` (venv; `PYTHONPATH=engine/python/src:misc/config_tools` because the venv's non-editable `acrn-config-tools` is older than the source) | `60677f00f` | 24 tests OK, including 105 golden files for 23 samples |
+| Engine Python suite | `python -m unittest discover -s engine/python/tests -p "test_*.py"` (venv; `PYTHONPATH=engine/python/src:..`, i.e. `misc/config_tools`, because the venv's non-editable `acrn-config-tools` is older than the source) | `60677f00f` | 24 tests OK, including 105 golden files for 23 samples |
 | Third-party manager suite | `python -m unittest discover -s tests/python -p "test_*.py"` | `60677f00f` | 28 tests OK |
 | Full package build | `nice -n 5 make configurator` (repository root, venv active) | `60677f00f` | Exit 0 in 58 s; `.deb`, `.rpm` and AppImage built. `.deb` 13,826,088 bytes, no `-dirty` suffix, byte-identical to the Tauri bundle `.deb`; `dpkg-deb -I`: acrn-configurator 0.3.0 amd64, Installed-Size 22275, depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`; `dpkg-deb -c`: 17 entries, `usr/bin/acrn-configurator` 22,735,576 bytes. `.rpm` 13,832,634 bytes, AppImage 92,477,944 bytes. In `dist/assets`, no `cov_*()` counters and no `istanbul` text; the only `__coverage__` text is the worker's coverage-message handler from `host.ts`. A first attempt without the venv failed at once (system `python3` has no `lxml`) and changed nothing |
 | Combined coverage | `yarn test:coverage` (private displays) | `60677f00f` | Exit 0 in 274 s. Vitest 325/325; E2E 95/95 (native 40 + 43 in 2 shards, browser 12), no retries; standalone E2E gate 97.52 (1932/1981) / 96.30 (886/920) / 98.08 (615/627) / 97.56 (1886/1933); combined gate 99.44 / 97.37 / 99.20 / 99.43; both above 95%. Native-only 88.20 / 79.89 / 90.95 / 88.20 (not gated). `src/App.vue` again in `coverage/e2e/dropped.json` |
