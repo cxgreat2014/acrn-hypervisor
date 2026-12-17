@@ -19,6 +19,8 @@ CARGO_TOML = CONFIGURATOR_ROOT / 'src-tauri' / 'Cargo.toml'
 MAIN_RS = CONFIGURATOR_ROOT / 'src-tauri' / 'src' / 'main.rs'
 PACKAGE_JSON = CONFIGURATOR_ROOT / 'package.json'
 YARN_LOCK = CONFIGURATOR_ROOT / 'yarn.lock'
+# The Makefile target and gen_acrn_deb.py build the Debian package.
+ON_LINUX = sys.platform.startswith('linux')
 CAPABILITIES = CONFIGURATOR_ROOT / 'src-tauri' / 'capabilities' / 'migrated.json'
 JSON2XML = CONFIGURATOR_ROOT / 'src' / 'lib' / 'json2xml.js'
 GEN_DEB = REPOSITORY_ROOT / 'misc' / 'packaging' / 'gen_acrn_deb.py'
@@ -147,7 +149,7 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertIn('sys.exit(1)', tail,
                       'a missing Configurator .deb must exit non-zero')
 
-    @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('make'),
+    @unittest.skipUnless(ON_LINUX and shutil.which('make'),
                          'the configurator target builds the Debian package on Linux')
     def test_configurator_target_fails_without_yarn_or_cargo(self):
         # Without the tools the target cannot build a package, so make must
@@ -160,6 +162,9 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertIn("'yarn' or 'cargo' utility is not available",
                       result.stdout + result.stderr)
 
+    # gen_acrn_deb runs "bash" without a shell; on Windows CreateProcess
+    # finds System32\\bash.exe (the WSL launcher) before anything on PATH.
+    @unittest.skipUnless(ON_LINUX, 'gen_acrn_deb builds the Debian package on Linux')
     def test_clean_removes_multiple_log_files(self):
         spec = importlib.util.spec_from_file_location('gen_acrn_deb', GEN_DEB)
         module = importlib.util.module_from_spec(spec)
