@@ -316,7 +316,14 @@ are constrained by a session-only `FsScopes`:
 A working folder can be anywhere on the filesystem. It is granted by the native
 folder picker, by a typed path followed by a native confirmation, or by the
 Rust-owned recent-folder history. Route parameters and arbitrary frontend
-strings never grant access on their own. Writes and removals are limited to
+strings never grant access on their own: `add_history` records a canonical
+path only when this session already grants it (an approved working folder, or
+a Board or Scenario file readable through the scopes) or when the history
+already holds it, so the history cannot be used to add a grant. A filesystem
+root is never a working folder, and `approve_workspace` grants nothing if the
+folder no longer resolves to the path its confirmation showed. Working-folder
+history entries carry one trailing separator and are deduplicated by the path
+they name. Writes and removals are limited to
 `scenario.xml`, `config_summary.rst`, `launch*.sh` and `*.board.xml` directly
 inside an approved workspace. `acrn_create_dir` no longer exists; missing
 working folders are created by `approve_workspace` after confirmation.
@@ -328,12 +335,13 @@ failures clean up temporary files.
 The IPC surface is limited to the scoped filesystem commands (`acrn_read`,
 `acrn_write`, `acrn_read_dir`, `acrn_remove_file`), the workspace and dialog
 commands (`pick_workspace`, `approve_workspace`, `open_workspace`,
-`pick_import_file`), the history commands (`get_history`, `add_history`, and
-`force_reset`, which the current frontend does not call), `get_home`, and
-`open_devtools`. Release builds compile without developer tools
+`pick_import_file`), the history commands (`get_history`, `add_history`), `get_home`, and
+`open_devtools`. The capability grants only the dialog plugin's
+`message` permission; file and folder pickers are the Rust commands above. Release builds compile without developer tools
 (`open_devtools` stays registered but does nothing) and apply the Content
 Security Policy declared in `src-tauri/tauri.conf.json`. The `e2e_*` commands
-are compiled only with the `e2e` Cargo feature (`yarn build:e2e`) and are inert
+and `force_reset`, which clears the history for the WebDriver suite, are
+compiled only with the `e2e` Cargo feature (`yarn build:e2e`) and are inert
 unless the application is also started with `ACRN_CONFIGURATOR_E2E=1`.
 
 ### 6.1 Command Error Contract
@@ -347,16 +355,16 @@ stable contract; add a variant instead of renaming one.
 
 | Code | Raised when |
 |------|-------------|
-| `outside_workspace` | A read, write, listing or `open_workspace` path is outside every approved working folder, granted file, or recent folder |
+| `outside_workspace` | A read, write, listing, `open_workspace` or `add_history` path is outside every approved working folder, granted file, or recent entry |
 | `invalid_artifact_name` | A write or removal names a file other than `scenario.xml`, `config_summary.rst`, `launch*.sh` or `*.board.xml` |
-| `invalid_path` | A working-folder path is empty, relative, a filesystem root or unresolvable; a destination has no file name; `add_history` gets a path that is neither a file nor a directory |
+| `invalid_path` | A working-folder path is empty, relative, a filesystem root or unresolvable, or changed while it was being approved; a destination has no file name; `add_history` gets a path that is neither a file nor a directory |
 | `not_a_directory` / `not_a_file` | The path exists but has the wrong type |
 | `not_approved` | The user declined the native working-folder confirmation |
 | `not_found` / `permission_denied` / `io` | An operating-system I/O error, classified by `io::ErrorKind`; the message is the OS error text |
 | `config_corrupt` / `config_unavailable` | `config.json` is not valid JSON, or no config/home directory exists (logged at startup only) |
 | `config_write_disabled` | History writes are refused to preserve an unreadable `config.json` |
 | `lock_poisoned` | A shared `AppState` lock was poisoned by a panicking command |
-| `e2e_disabled` | An `e2e_*` command was called without `ACRN_CONFIGURATOR_E2E=1` |
+| `e2e_disabled` | An `e2e_*` command or `force_reset` was called without `ACRN_CONFIGURATOR_E2E=1` |
 
 `src/platform/tauri.ts` routes every `invoke` through one wrapper that rejects
 with a `PlatformError` (`src/platform/types.ts`) carrying `code` and `message`.
