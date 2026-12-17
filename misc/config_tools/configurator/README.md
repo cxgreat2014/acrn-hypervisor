@@ -472,8 +472,10 @@ with:
 yarn build:e2e
 ```
 
-The Windows suite does not call those hooks; CI runs it against the normal
-release binary produced by `yarn build`.
+The Windows suite does not call those hooks, but it needs an e2e build too:
+only that build reads `ACRN_CONFIGURATOR_CONFIG_DIR`, which keeps the suite's
+history out of your profile. CI bundles the installers from the release
+binary first and then runs `yarn build:e2e`.
 
 Then run the suites from `misc/config_tools/configurator`:
 
@@ -493,9 +495,10 @@ finishes; see
   session is needed), the native binary from `yarn build:e2e`, the web build
   in `dist/` (`yarn build:web`), `tauri-driver`, and `WebKitWebDriver` from
   `webkit2gtk-driver`;
-- Windows 10/11 x64: the WebView2 Evergreen Runtime, the normal release
-  binary from `yarn build` (the Windows suite does not use the test-only IPC
-  hooks), the web build in `dist/`, `tauri-driver`, and an
+- Windows 10/11 x64: the WebView2 Evergreen Runtime, the native binary from
+  `yarn build:e2e` (for its config-directory override; the Windows suite does
+  not use the test-only IPC hooks), the web build in `dist/`, `tauri-driver`,
+  and an
   `msedgedriver.exe` whose version matches the installed WebView2 runtime;
 - `tauri-driver` installed with Cargo on both platforms.
 

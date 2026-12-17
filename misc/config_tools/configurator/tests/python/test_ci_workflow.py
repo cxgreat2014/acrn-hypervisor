@@ -48,6 +48,15 @@ class WorkflowPinTests(unittest.TestCase):
             self.assertRegex(line, r'--version \d+\.\d+\.\d+\b', line)
             self.assertIn('--locked', line)
 
+    def test_windows_e2e_runs_an_e2e_build(self):
+        # windows.e2e.js keeps its history in ACRN_CONFIGURATOR_CONFIG_DIR,
+        # which only builds with the e2e feature read; the release binary
+        # would use the runner's real profile and refuse the test folder.
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        suite = workflow.index('tests/e2e/windows.e2e.js')
+        step = workflow.rindex('- name: Run Windows WebView2 end-to-end tests', 0, suite)
+        self.assertIn('yarn build:e2e', workflow[step:suite])
+
     def test_build_job_has_a_timeout(self):
         self.assertIn('timeout-minutes:', WORKFLOW.read_text(encoding='utf-8'))
 

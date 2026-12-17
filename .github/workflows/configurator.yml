@@ -268,7 +268,12 @@ jobs:
         env:
           TAURI_DRIVER: tauri-driver
           TAURI_E2E_BINARY: ${{ github.workspace }}/misc/config_tools/configurator/src-tauri/target/release/acrn-configurator.exe
+        # The installers above are already bundled from the release binary.
+        # Rebuild it with the e2e feature, the only build that reads
+        # ACRN_CONFIGURATOR_CONFIG_DIR, so the suite keeps its history out of
+        # the runner's profile.
         run: |
+          yarn build:e2e
           node scripts/e2e-run.cjs --test --test-concurrency=1 --test-timeout=600000 tests/e2e/windows.e2e.js
 
       - name: Smoke-test the MSI installer
