@@ -466,10 +466,13 @@ how to build the Debian package from source code.
 
 #. Install `Node.js 22 LTS <https://nodejs.org/>`_ and
    `Yarn Classic <https://classic.yarnpkg.com/>`_. You can use a version manager
-   such as nvm to install Node.js. Confirm that both tools are available:
+   such as nvm to install Node.js. Node.js ships Corepack but does not enable
+   it, so enable it once to get the ``yarn`` command (or run
+   ``npm install -g yarn@1.22.22``). Confirm that both tools are available:
 
    .. code-block:: bash
 
+      corepack enable
       node --version
       yarn --version
 
@@ -482,6 +485,11 @@ how to build the Debian package from source code.
       source "$HOME/.cargo/env"
       rustup toolchain install stable
       rustc --version
+      cargo --version
+
+   ``make configurator`` fails with ``'yarn' or 'cargo' utility is not
+   available`` when either command is missing from ``PATH``, for example in a
+   shell that did not load ``$HOME/.cargo/env``.
 
 #. Install the Python and JavaScript dependencies in an isolated Python virtual
    environment. Keep this environment activated for the build and test commands.
@@ -515,8 +523,17 @@ how to build the Debian package from source code.
 
    ``configurator/generated/scenario.json`` is the only supported generated
    frontend schema input, and ``src/main.js`` imports it directly. No schema
-   copy under ``build/assets`` is required. Fresh-download and Windows installer
-   verification are outside the checks performed for this documentation update.
+   copy under ``build/assets`` is required.
+
+   The build downloads Pyodide and its wheels, the Python build backend, the
+   Rust crates and, through Corepack, Yarn itself, so it needs network access
+   from start to finish. Downloads are retried, verified files are kept, and a
+   rerun of ``make configurator`` fetches only what is still missing. The
+   ``Network access during the build`` section of
+   ``misc/config_tools/configurator/README.md`` describes proxies, pre-seeding
+   the assets, and the download settings. A build from a fresh checkout with
+   empty caches was verified on Linux; the Windows installers were not verified
+   on a local Windows host for this documentation update.
 
    For frontend development checks, run these commands from
    ``misc/config_tools/configurator`` after installing its dependencies:
@@ -538,7 +555,12 @@ how to build the Debian package from source code.
 
    .. code-block:: bash
 
-      sudo apt install -y ~/acrn-work/acrn-hypervisor/build/acrn-configurator*.deb
+      cd ~/acrn-work/acrn-hypervisor
+      sudo apt install -y "./$(ls -t build/acrn-configurator-*.deb | head -n 1)"
+
+   Every build writes a new ``acrn-configurator-<version>.deb`` and keeps the
+   older ones, all with the same package version, so install the newest file
+   rather than a wildcard that matches all of them.
 
 #. Launch the ACRN Configurator:
 

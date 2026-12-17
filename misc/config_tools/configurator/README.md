@@ -93,9 +93,9 @@ Install the following tools before building from source:
 | Tool | Requirement |
 | --- | --- |
 | Git | Required by the build to determine the package version |
-| Python | 3.8 or newer (3.12 recommended), with `venv` and `pip` |
+| Python | 3.9 or newer (3.12 recommended), with `venv` and `pip` |
 | Node.js | Node.js 22 LTS is recommended |
-| Yarn | Yarn Classic 1.22 |
+| Yarn | Yarn Classic 1.22: run `corepack enable` once (Node.js ships Corepack but does not enable it), or `npm install -g yarn@1.22.22` |
 | Rust | Rust 1.90 or newer, installed with `rustup` |
 | Tauri dependencies | See the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) |
 
@@ -112,11 +112,34 @@ sudo apt install -y \
 
 `xmllint`, supplied by `libxml2-utils`, is required to generate the combined
 schema. On Windows, follow the Tauri 2 Windows prerequisites and install Python,
-Git, and `xsltproc` (which provides `xmllint`), for example with Chocolatey:
+Git, and `xsltproc`, for example with Chocolatey. The `xsltproc` package
+contains `xmllint.exe` but does not put it on `PATH`; add its directory, as the
+Windows CI job does:
 
 ```powershell
 choco install git python3 xsltproc
+$chocolatey = if ($env:ChocolateyInstall) { $env:ChocolateyInstall } else { 'C:\ProgramData\chocolatey' }
+$xmllint = Get-ChildItem -Path (Join-Path $chocolatey 'lib\xsltproc') -Filter 'xmllint.exe' -Recurse |
+  Select-Object -First 1
+[Environment]::SetEnvironmentVariable('Path',
+  [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $xmllint.Directory.FullName, 'User')
 ```
+
+Open a new terminal afterwards. Before building, check that every tool is
+found; `make configurator` cannot build the package without `yarn` and `cargo`:
+
+```bash
+python3 --version   # python on Windows
+node --version
+yarn --version
+cargo --version
+xmllint --version
+```
+
+`requirements.txt` needs Python 3.9 or newer: no Sphinx release in its
+`>=7.2,<9` range supports Python 3.8. The Sphinx version it installs follows
+the Python version (7.4.x on Python 3.9, 8.1.x on 3.10, 8.2.x on 3.11 and
+newer).
 
 ### 2. Clone and install project dependencies
 
@@ -175,15 +198,16 @@ from a public package index. Python operations are imported from
 
 A fresh checkout was built on 2026-11-23 by following these steps exactly (new
 virtual environment, empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, WSL
-Ubuntu 24.04). Every command worked as written, nothing was missing from the
-steps, and `make configurator` produced the `.deb`, `.rpm`, and AppImage plus
-both private wheels; the generated schema files were identical to those of an
-existing development tree. It took three `make configurator` runs, though: the
-first two stopped while the AppImage bundler downloaded its runtime from
-GitHub, not on a source error. From clone to finished packages it took about
-42 minutes on that network, of which `yarn install` took about 13 minutes and
-the successful `make` run about 18 minutes, mostly AppImage tool downloads.
-Faster networks need much less. See
+Ubuntu 24.04, on a host where Node.js, Yarn and Rust were already installed).
+Every command worked as written, and `make configurator`, which then still
+built the `.deb`, `.rpm` and AppImage, produced all three plus both private
+wheels; the generated schema files were identical to those of an existing
+development tree. It took three `make configurator` runs, though: the first
+two stopped while the AppImage bundler downloaded its runtime from GitHub, not
+on a source error. From clone to finished packages it took about 42 minutes on
+that network, of which `yarn install` took about 13 minutes and the successful
+`make` run about 18 minutes, mostly AppImage tool downloads. `make
+configurator` now builds only the `.deb` and needs no AppImage tools. See
 [Network access during the build](#network-access-during-the-build).
 
 ## Build and run
@@ -201,20 +225,27 @@ make configurator
 This target generates the schema assets, builds the `acrn-config-tools` and
 `acrn-configurator-engine` wheels in that order, refreshes their staged copies,
 installs frontend third-party assets, builds the Vue application, and invokes
-the Tauri 2 bundler. The resulting package is copied to:
+the Tauri 2 bundler for the Debian package only (`yarn tauri build --bundles
+deb`). The resulting package is copied to:
 
 ```text
 build/acrn-configurator-<version>.deb
 ```
 
-Install and launch it with:
+`<version>` is the `git describe` name of the checkout, so every commit gives a
+new file and older ones stay in `build/`. They all carry the same package
+version, so install the newest file explicitly rather than with a wildcard:
 
 ```bash
-sudo apt install ./build/acrn-configurator-*.deb
+sudo apt install "./$(ls -t build/acrn-configurator-*.deb | head -n 1)"
 acrn-configurator
 ```
 
-Tauri's other Linux bundles remain under
+If `yarn` or `cargo` is not on `PATH`, the target prints
+`'yarn' or 'cargo' utility is not available` and fails without building a
+package. To build the RPM and AppImage as well, run
+`yarn tauri build --bundles rpm,appimage` in this directory after
+`make configurator`; they are written below
 `misc/config_tools/configurator/src-tauri/target/release/bundle/`.
 
 ### Network access during the build
@@ -230,35 +261,47 @@ the dependency installation above:
   from GitHub, `cdn.jsdelivr.net`, and `files.pythonhosted.org` and checks
   their SHA-256 hashes;
 - `make configurator` runs `yarn` (not `yarn install --frozen-lockfile`)
-  before `yarn build`, and Cargo downloads the Rust crates;
-- the Tauri AppImage bundler downloads `linuxdeploy`, its plugins and the
-  `AppRun` runtime from GitHub the first time. They are cached under
-  `$XDG_CACHE_HOME/tauri` (normally `~/.cache/tauri`), so later builds reuse
-  them, and a rerun after a failure fetches only the files that are still
-  missing.
+  before `yarn tauri build --bundles deb`, and Cargo downloads the Rust
+  crates.
 
-On a slow or unreliable network, expect failures that are not source errors,
-and rerun `make configurator`:
+The Debian package needs no AppImage tools. Only a separate
+`yarn tauri build --bundles rpm,appimage` (or `yarn build`) downloads
+`linuxdeploy`, its plugins and the `AppRun` runtime from GitHub the first
+time; they are cached under `$XDG_CACHE_HOME/tauri` (normally
+`~/.cache/tauri`).
 
-- The asset installer tries each download 3 times with a 30-second connect
-  timeout and prints `failed (attempt n/3)` for each retry. When one file
-  still fails, it deletes the whole Pyodide download, so the next run
-  downloads it again.
-- The AppImage step fails with
-  `` failed to bundle project: `timeout: global` `` when a GitHub download
-  times out, or with `failed to run linuxdeploy`. Both happen after the
-  `.deb` and `.rpm` are bundled, but `make` then stops with
-  `make: *** [Makefile:119: configurator] Error 255` before copying the
-  `.deb` to `build/`. Tauri hides the linuxdeploy output; run
-  `yarn tauri build --verbose` from this directory to see it.
+The asset installer tries each download 3 times with a 30-second connect and a
+300-second read timeout and prints `failed (attempt n/3)` for each retry. It
+keeps every file it has already verified, so rerunning `make configurator`
+after a failure downloads only the files that are still missing.
+`ACRN_DOWNLOAD_ATTEMPTS`, `ACRN_DOWNLOAD_CONNECT_TIMEOUT` and
+`ACRN_DOWNLOAD_READ_TIMEOUT` change these settings for slow networks.
 
-The fresh-checkout build described above failed twice with the AppImage
-timeout and succeeded on the third run. Its two asset-download retries
-succeeded on the second attempt.
+#### If a download keeps failing
 
-Schema generation with the Sphinx 8 release that `requirements.txt` installs
-prints `'MockConfig' object has no attribute 'intersphinx_cache_limit'` and
-`Download inv data failed, document link will link to search page.`; on any
+- **Rerun first.** Verified assets are kept; a timeout that clears on the
+  next attempt costs only the missing files.
+- **Use a proxy.** The asset downloads (Python `requests`) and Cargo honor
+  `HTTPS_PROXY` and `HTTP_PROXY`. Yarn Classic reads its own setting:
+  `yarn config set https-proxy http://proxy.example:8080`.
+- **Pre-seed the assets.** Copy `public/third-party/` from a machine that
+  completed the install. The installer checks each file against the SHA-256
+  in `third_party/library.json` and reuses every file that matches, so only
+  missing or changed files are fetched.
+- **RPM and AppImage only.** A download timeout of the AppImage bundler fails
+  with `` failed to bundle project: `timeout: global` ``; that is a network
+  failure. `failed to run linuxdeploy` was also seen several times while the
+  tools were already cached, so it is not only a network problem; its root
+  cause is unknown and a rerun cleared it. Running
+  `yarn tauri build --verbose` to see the hidden linuxdeploy output may
+  simply succeed without showing the error. Neither failure affects
+  `make configurator`, which builds only the `.deb`.
+
+Schema generation with Sphinx 8.2.3, which `requirements.txt` installs on
+Python 3.11 and newer, prints
+`'MockConfig' object has no attribute 'intersphinx_cache_limit'` and
+`Download inv data failed, document link will link to search page.` (other
+Sphinx versions were not checked); on any
 branch not named `release_X.Y` it also prints
 `Can't detect current acrn-hypervisor version` and links the latest
 documentation. Neither message stops the build. The first means
@@ -288,12 +331,16 @@ are written below `src-tauri/target/release/bundle/`.
 ### Build on Windows
 
 From the repository root, generate the schemas and both Python wheels, refresh
-the frontend assets, and invoke the Tauri build:
+the frontend assets, and invoke the Tauri build. `xmllint --version` comes
+first because `cmd` creates the redirected `schema\allchecks.xsd` even when
+`xmllint` is not found, leaving it empty; if that happens, fix `PATH` (see the
+prerequisites) and run the `xmllint --xinclude` line again:
 
 ```bat
 cd misc\config_tools
 python scenario_config\schema_slicer.py
 python scenario_config\jsonschema\converter.py
+xmllint --version
 xmllint --xinclude schema\datachecks.xsd > schema\allchecks.xsd
 python -m build
 python -m build configurator\engine\python

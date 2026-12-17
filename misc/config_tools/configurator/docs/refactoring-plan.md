@@ -424,29 +424,23 @@ remains:
    commits change the `git describe` name, so rebuild from the final HEAD
    before release, then delete the old files. They were kept on purpose until
    the maintainer confirms.
-4. **Make network-dependent builds more robust (optional).** The
-   fresh-checkout build of `60677f00f` needed three `make configurator` runs
-   (section 8). Runs 1 and 2 failed with
-   `` failed to bundle project: `timeout: global` `` while the Tauri AppImage
-   bundler downloaded `AppRun-x86_64` from GitHub; run 3 then spent most of
-   its 1052 s
-   downloading `linuxdeploy` and its AppImage plugin. An earlier fresh build
-   failed the same step with `failed to run linuxdeploy`, whose root cause was
-   not confirmed. The AppImage step runs after the `.deb` and `.rpm` are
-   bundled, but its failure stops `make` before the `.deb` is copied to
-   `build/` (`tauri.conf.json` uses `"targets": "all"`). The tools are cached
-   under `$XDG_CACHE_HOME/tauri` once downloaded (a cached AppImage rebundle
-   took 72.9 s with no download). `scripts/third_party_manager.py` tries each
-   Pyodide asset 3 times with a 30 s connect timeout and discards the whole
-   Pyodide download when one file still fails; in the latest fresh build two
-   assets needed a second attempt and then succeeded.
-   `misc/packaging/gen_acrn_deb.py` also runs plain `yarn` instead of
-   `yarn install --frozen-lockfile`, and its comment pointing to
-   `README.md#L55` is stale. The README documents the failures and the
-   workaround (rerun). Options, all needing maintainer agreement because they
-   change build behavior: keep downloaded assets after a failure, copy the
-   `.deb` even when the AppImage fails, or drop the AppImage from the default
-   targets.
+4. **Network-dependent builds (done).** Two fresh-checkout builds hit
+   network trouble. The first one failed four `make configurator` runs before
+   the fifth passed: run 1 on a `cdn.jsdelivr.net` connect timeout while
+   downloading a Pyodide wheel, which made the asset installer discard the
+   whole Pyodide download; runs 2 to 4 on `failed to run linuxdeploy` although
+   the AppImage tools were already cached (`XDG_CACHE_HOME` was not cleared),
+   so that failure is intermittent and not only a network problem, and its
+   root cause is unknown. The second one, of `60677f00f`, needed three runs:
+   runs 1 and 2 failed with `` failed to bundle project: `timeout: global` ``
+   while the AppImage bundler downloaded `AppRun-x86_64`. Since then
+   `ca643bf86` makes `make configurator` build only the `.deb`, so it no
+   longer runs the AppImage bundler, and `6ba478194` makes the asset installer
+   keep verified files and resume. The README describes proxies, pre-seeding
+   and the download settings, and `make configurator` now fails when `yarn` or
+   `cargo` is missing. `misc/packaging/gen_acrn_deb.py` still runs plain
+   `yarn` instead of `yarn install --frozen-lockfile`; changing that is left
+   to the maintainers.
 5. **Open engineering follow-ups (not blocking).**
    - `checkJs` remains `false`; enabling it needs JSDoc annotations or a
      TypeScript rewrite of the JavaScript files and components (about 345
@@ -461,7 +455,9 @@ remains:
      default only after repeated clean runs on more than one host.
    - The `whl-ipc-i5/shared_launch_1user_vm_vxworks.xml` launch-generator
      `AttributeError` is an upstream defect recorded as `launch.error`.
-   - With the Sphinx 8.2.3 that `requirements.txt` installs, schema generation
+   - With the Sphinx 8.2.3 that `requirements.txt` installs on Python 3.11
+     and newer (Python 3.9 gets Sphinx 7.4.7, 3.10 gets 8.1.3; 3.8 cannot
+     install the requirements at all), schema generation
      prints `'MockConfig' object has no attribute 'intersphinx_cache_limit'`
      and `Download inv data failed, document link will link to search page.`
      (`scenario_config/jsonschema/document.py`). Documentation links in the

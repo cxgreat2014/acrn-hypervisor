@@ -215,7 +215,8 @@ def create_configurator_deb(version, build_dir):
     if os.path.isdir(deb_dir):
         shutil.rmtree(deb_dir)
 
-    # build command, if you update this, please update misc/config_tools/configurator/README.md#L55
+    # Build commands. When changing them, update the "Build a Debian package on
+    # Linux" section of misc/config_tools/configurator/README.md.
     add_cmd_list(cmd_list, 'python3 schema_slicer.py', scenario_config_path)
     add_cmd_list(cmd_list, 'python3 converter.py', scenario_config_path / "jsonschema")
     add_cmd_list(cmd_list, 'bash -c "xmllint --xinclude schema/datachecks.xsd > schema/allchecks.xsd"', config_tools_path)
