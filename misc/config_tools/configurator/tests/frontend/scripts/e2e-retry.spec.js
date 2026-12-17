@@ -6,6 +6,7 @@ import {
   retryDecision,
   SESSION_LOSS,
   tapFailures,
+  withTapReporter,
 } from '../../../scripts/e2e-retry.cjs'
 
 // Real node 22 output (stack frames removed), captured with
@@ -189,5 +190,22 @@ describe('a failed before() hook', () => {
       retry: false,
       realFailures: ['first', 'second'],
     })
+  })
+})
+
+describe('withTapReporter', () => {
+  // Node 24 prints the spec reporter even when its output is piped; the
+  // runners parse TAP.
+  it('asks for the TAP reporter', () => {
+    expect(withTapReporter(['--test', '--test-timeout=1'])).toEqual([
+      '--test',
+      '--test-timeout=1',
+      '--test-reporter=tap',
+    ])
+  })
+
+  it('keeps a reporter the caller chose', () => {
+    const options = ['--test', '--test-reporter=spec']
+    expect(withTapReporter(options)).toEqual(options)
   })
 })

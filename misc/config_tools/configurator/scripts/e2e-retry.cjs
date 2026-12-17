@@ -134,4 +134,17 @@ function githubAnnotations(allFailures, output) {
         + escapeData(String(failure.error || '').slice(0, MAX_MESSAGE)))
 }
 
-module.exports = {SESSION_LOSS, githubAnnotations, reportedFailures, retryDecision, tapFailures}
+/**
+ * `node --test` options with the TAP reporter that tapFailures() parses,
+ * unless the caller chose a reporter. Node 24 prints the spec reporter even
+ * when its output is piped.
+ */
+function withTapReporter(options) {
+    return options.some(option => option.startsWith('--test-reporter'))
+        ? options
+        : [...options, '--test-reporter=tap']
+}
+
+module.exports = {
+    SESSION_LOSS, githubAnnotations, reportedFailures, retryDecision, tapFailures, withTapReporter,
+}

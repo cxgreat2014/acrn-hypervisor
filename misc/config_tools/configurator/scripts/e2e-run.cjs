@@ -26,11 +26,13 @@ const {
   checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
   stopAllDisplays,
 } = require('./e2e-display.cjs')
-const {githubAnnotations, retryDecision, tapFailures} = require('./e2e-retry.cjs')
+const {
+  githubAnnotations, retryDecision, tapFailures, withTapReporter,
+} = require('./e2e-retry.cjs')
 
 const attempts = 2
 const args = process.argv.slice(2)
-const options = args.filter(arg => arg.startsWith('-'))
+const options = withTapReporter(args.filter(arg => arg.startsWith('-')))
 const files = args.filter(arg => !arg.startsWith('-'))
 
 // A serial coverage run writes native.json. Shard files of an earlier
