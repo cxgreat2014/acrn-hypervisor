@@ -95,10 +95,23 @@ pub fn add_history(
     add_history_entry(&state, history_type, &history_path)
 }
 
-#[tauri::command]
-pub fn force_reset(state: State<'_, AppState>) -> CommandResult<()> {
+#[cfg(feature = "e2e")]
+fn reset_history(state: &AppState) -> CommandResult<()> {
+    if !crate::commands::workspace::e2e_enabled() {
+        return Err(CommandError::E2eDisabled(
+            "E2E grants are disabled.".to_string(),
+        ));
+    }
     let mut config = state.config.lock()?;
     config.force_reset()
+}
+
+/// Test hook used by the WebDriver suite to start from an empty history. It is
+/// inert unless the application was started with ACRN_CONFIGURATOR_E2E=1.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+pub fn force_reset(state: State<'_, AppState>) -> CommandResult<()> {
+    reset_history(&state)
 }
 
 #[cfg(test)]
@@ -175,6 +188,36 @@ mod tests {
             #[cfg(feature = "e2e")]
             e2e_dialog: Mutex::new(crate::state::E2eDialogState::default()),
         }
+    }
+
+    #[cfg(feature = "e2e")]
+    #[test]
+    fn force_reset_is_inert_outside_e2e_runs() {
+        if std::env::var("ACRN_CONFIGURATOR_E2E").as_deref() == Ok("1") {
+            return;
+        }
+        let directory = fs::canonicalize(test_directory("force-reset")).unwrap();
+        let state = test_state(&directory);
+        state
+            .config
+            .lock()
+            .unwrap()
+            .add_history(HistoryType::WorkingFolder, &directory);
+
+        assert_eq!(
+            reset_history(&state).unwrap_err(),
+            CommandError::E2eDisabled("E2E grants are disabled.".to_string())
+        );
+        assert_eq!(
+            state
+                .config
+                .lock()
+                .unwrap()
+                .get_history(HistoryType::WorkingFolder)
+                .len(),
+            1
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     fn outside_workspace() -> CommandError {

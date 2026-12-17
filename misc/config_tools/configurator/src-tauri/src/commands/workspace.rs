@@ -10,7 +10,7 @@ use crate::scopes::{is_root_path, paths_equal, resolve_workspace_path};
 use crate::state::AppState;
 
 #[cfg(feature = "e2e")]
-fn e2e_enabled() -> bool {
+pub(crate) fn e2e_enabled() -> bool {
     std::env::var("ACRN_CONFIGURATOR_E2E").as_deref() == Ok("1")
 }
 

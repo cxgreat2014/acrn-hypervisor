@@ -195,6 +195,7 @@ impl UserConfig {
         }
     }
 
+    #[cfg(feature = "e2e")]
     pub fn force_reset(&mut self) -> CommandResult<()> {
         self.config_data = ConfigData::new();
         self.config_write_enable = true;

@@ -14,6 +14,7 @@ REQUIREMENTS = CONFIGURATOR_ROOT / 'requirements.txt'
 TAURI_CONFIG = CONFIGURATOR_ROOT / 'src-tauri' / 'tauri.conf.json'
 CARGO_TOML = CONFIGURATOR_ROOT / 'src-tauri' / 'Cargo.toml'
 MAIN_RS = CONFIGURATOR_ROOT / 'src-tauri' / 'src' / 'main.rs'
+CAPABILITIES = CONFIGURATOR_ROOT / 'src-tauri' / 'capabilities' / 'migrated.json'
 JSON2XML = CONFIGURATOR_ROOT / 'src' / 'lib' / 'json2xml.js'
 GEN_DEB = REPOSITORY_ROOT / 'misc' / 'packaging' / 'gen_acrn_deb.py'
 
@@ -172,6 +173,23 @@ class NativeSurfaceTests(unittest.TestCase):
                         'set_working_folder', 'write_board']:
             self.assertNotIn(command, main_rs,
                              f'{command} must not be part of the IPC surface')
+
+    def test_release_builds_do_not_register_test_hooks(self):
+        main_rs = MAIN_RS.read_text(encoding='utf-8')
+        release = main_rs.split('#[cfg(not(feature = "e2e"))]\nfn run()', 1)
+        self.assertEqual(len(release), 2, 'main.rs must keep a release run()')
+        handlers = release[1].split('])', 1)[0]
+        self.assertIn('get_history', handlers)
+        for command in ['force_reset', 'e2e_']:
+            self.assertNotIn(command, handlers,
+                             f'{command} must only be registered in E2E builds')
+
+    def test_capabilities_grant_only_the_dialogs_the_page_uses(self):
+        permissions = json.loads(CAPABILITIES.read_text(encoding='utf-8'))['permissions']
+        self.assertIn('dialog:allow-message', permissions)
+        # File pickers go through pick_workspace and pick_import_file, which
+        # grant scopes in Rust; the page never opens the plugin's picker.
+        self.assertNotIn('dialog:allow-open', permissions)
 
     def test_production_sources_have_no_debugger_statements(self):
         self.assertNotIn('debugger;', JSON2XML.read_text(encoding='utf-8'))

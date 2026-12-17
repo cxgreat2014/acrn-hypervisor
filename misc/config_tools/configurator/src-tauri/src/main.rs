@@ -64,7 +64,6 @@ fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::history::get_history,
             commands::history::add_history,
-            commands::history::force_reset,
             commands::workspace::pick_workspace,
             commands::workspace::approve_workspace,
             commands::workspace::open_workspace,
