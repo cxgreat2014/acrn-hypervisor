@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {after, before, describe, test} from 'node:test'
 import {fileURLToPath} from 'node:url'
+import {protectFile} from './profileGuard.js'
 import {waitUntil, WebDriverClient} from './webdriver.js'
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -166,7 +167,7 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
   let historyDirectory
   let configPath
   let profileConfigPath = null
-  let profileConfigBefore = null
+  let profileGuard = null
   let failed = false
   let preservingTemporaryRoot = false
 
@@ -240,23 +241,6 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
     }
   }
 
-  // The real roaming-profile history must not change: the application gets
-  // its own config directory through ACRN_CONFIGURATOR_CONFIG_DIR.
-  async function profileConfigSnapshot() {
-    try {
-      const [contents, stat] = await Promise.all([
-        fs.readFile(profileConfigPath),
-        fs.stat(profileConfigPath),
-      ])
-      return {contents: contents.toString('base64'), mtimeMs: stat.mtimeMs}
-    } catch (error) {
-      if (error.code !== 'ENOENT') {
-        throw error
-      }
-      return null
-    }
-  }
-
   before(async () => {
     try {
       await fs.access(application)
@@ -276,11 +260,14 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       // dirs::config_dir() resolves FOLDERID_RoamingAppData through
       // SHGetKnownFolderPath, which ignores APPDATA overrides, so the E2E
       // build reads its config directory from ACRN_CONFIGURATOR_CONFIG_DIR
-      // instead and the developer's own history is never touched. Record the
-      // real history file to check that in after().
+      // instead and the developer's own history is never touched. The guard
+      // keeps a disk backup of the real history anyway: after() restores it
+      // and fails if the application under test (for example an older E2E
+      // build) wrote there, and the next run restores a backup a killed run
+      // left behind.
       if (process.env.APPDATA) {
         profileConfigPath = path.join(process.env.APPDATA, '.acrn-configurator', 'config.json')
-        profileConfigBefore = await profileConfigSnapshot()
+        profileGuard = await protectFile(profileConfigPath)
       }
       const configBase = path.join(temporaryRoot, 'config')
       historyDirectory = path.join(configBase, '.acrn-configurator')
@@ -376,10 +363,18 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       await driver.close().catch(() => {})
     }
     await stopDriverProcess()
-    if (profileConfigPath) {
-      assert.deepEqual(await profileConfigSnapshot(), profileConfigBefore,
-        `the E2E suite must not change ${profileConfigPath}`)
+    // Restore the real history before anything else, but fail only after the
+    // temporary root is cleaned up.
+    const profile = profileGuard ? await profileGuard.verify() : {changed: false}
+    try {
+      await removeTemporaryRoot()
+    } finally {
+      assert.equal(profile.changed, false,
+        `the application changed ${profileConfigPath}; it was restored from its backup`)
     }
+  })
+
+  async function removeTemporaryRoot() {
     if (!temporaryRoot) {
       return
     }
@@ -397,7 +392,7 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
     } else {
       console.error(`Preserved the temporary root for inspection: ${temporaryRoot}`)
     }
-  })
+  }
 
   e2eTest('renders the release window controls without developer tools', async () => {
     const controls = await driver.executeScript(`

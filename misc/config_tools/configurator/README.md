@@ -589,7 +589,9 @@ Windows the application resolves its history through the roaming known folder,
 which ignores `APPDATA`/`USERPROFILE` overrides, so the Windows suite points
 the E2E build at a temporary directory with `ACRN_CONFIGURATOR_CONFIG_DIR`
 and checks that the real `%APPDATA%\.acrn-configurator\config.json` is
-unchanged afterwards. Only builds with the `e2e` Cargo feature started with
+unchanged afterwards. As a safety net it keeps a disk backup of that file
+(`config.json.e2e-backup`), restores it and fails if the application wrote
+there anyway, and restores a backup that a killed run left behind. Only builds with the `e2e` Cargo feature started with
 `ACRN_CONFIGURATOR_E2E=1` read that variable.
 File and folder chooser interactions are automated at the native IPC boundary;
 Board and Scenario discovery, validation, and writes still use the real backend.
