@@ -74,6 +74,13 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertIn("Get-Command xmllint", workflow,
                       'the Windows build must fail early when xmllint is missing')
 
+    def test_frontend_is_built_before_the_rust_crate_compiles(self):
+        # tauri::generate_context! embeds ../dist at compile time, so cargo
+        # cannot even build the tests in a fresh checkout without it.
+        workflow = WORKFLOW.read_text(encoding='utf-8')
+        rust = workflow.index('cargo test --manifest-path src-tauri/Cargo.toml')
+        self.assertLess(workflow.index('run: yarn build:web'), rust)
+
     def test_e2e_builds_enable_the_test_feature(self):
         package = json.loads(
             (CONFIGURATOR_ROOT / 'package.json').read_text(encoding='utf-8'))

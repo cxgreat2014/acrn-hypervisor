@@ -149,6 +149,12 @@ jobs:
           yarn typecheck
           yarn format:check
 
+      - name: Build the frontend the Rust crate embeds
+        shell: bash
+        # tauri::generate_context! embeds ../dist at compile time; a fresh
+        # checkout has none, so cargo cannot build the tests without it.
+        run: yarn build:web
+
       - name: Run Rust tests, formatting, and lint checks
         shell: bash
         run: |
