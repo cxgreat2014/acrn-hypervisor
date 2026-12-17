@@ -10,10 +10,11 @@
   are deliberately not done. 36 of the 40 findings of the 2026-11-24 audit are
   fixed and 4 are deferred (Remaining Work). Every local gate, including both
   coverage gates, passes on `b5b709c1b`, and a fresh checkout builds the
-  `.deb` (section 8). CI passes on the fork at `efc3c1b1a`
-  (run 50064620401): the Linux packages, and on a GitHub Windows Server 2022
+  `.deb` (section 8). CI passes on the fork at `132eb867c`
+  (run 50090232363): the Linux packages, and on a GitHub Windows Server 2022
   runner the installers, the WebView2 E2E suite and both installer smoke
-  tests. An install on a physical Windows machine has not been done.
+  tests. The same suite and an NSIS install also pass on a Windows 11 PC
+  (Remaining Work, item 3).
 
 This document records the design, completed implementation phases, and remaining
 work. Current development instructions live in [architecture.md](./architecture.md),
@@ -429,18 +430,40 @@ in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
    - `efc3c1b1a`: the Windows suite runs on an e2e build, the only build that
      reads `ACRN_CONFIGURATOR_CONFIG_DIR` (TQ-5); against the release binary it
      read the runner's empty profile and refused its working folder.
+   - `cebe9f218`, `4ebd879e5`, `132eb867c`: the Windows suite also saves a
+     Scenario through the UI and imports a Board into a new folder. Paths are
+     compared after resolving 8.3 short names, which the temporary folder of
+     a GitHub runner uses (`RUNNER~1`).
+   - `ab4c0e5d2`: a failed `before()` hook is judged by its own error. Before,
+     the tests it cancelled counted as real failures, so a WebDriver session
+     lost while the suite started was never retried (TQ-2 follow-up).
+   - `e28e9c234`: the serial runner asks `node --test` for TAP. Node 24
+     prints the spec reporter even when its output is piped, which left the
+     runner without failed tests to classify (TQ-2 follow-up).
 
-   [Run 50064620401](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50064620401)
-   on `efc3c1b1a` passed every step of both jobs.
-3. **Real Windows verification (partly done).** On the GitHub Windows Server
-   2022 runner, the WebView2 suite passed against the e2e build: the window
-   controls, the Content Security Policy, loading a Board and Scenario through
-   the engine worker under `http://tauri.localhost`, the file IPC scopes and
-   the artifact-name check, with the profile guard confirming that
-   `%APPDATA%\.acrn-configurator\config.json` was unchanged. The MSI and
-   NSIS installers installed, launched and uninstalled. Still not done: an
-   install on a physical Windows machine, and saving a Scenario through the
-   UI there.
+   [Run 50090232363](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50090232363)
+   on `132eb867c` passed every step of both jobs.
+3. **Real Windows verification (done, with the limits below).**
+   - CI, GitHub Windows Server 2022 runner (a clean VM): the seven-test
+     WebView2 suite passed against the e2e build, and the MSI and NSIS
+     installers built in the same job installed, launched and uninstalled.
+   - Windows 11 PC (build 26300, WebView2 159.0.4402.55, Node 24.14.0),
+     2026-12-17, e2e binary built there with `cargo` and the frontend built in
+     WSL: the suite passed 7/7. The engine worker loaded Pyodide under
+     `http://tauri.localhost` and loaded a Board and Scenario, a Scenario was
+     saved through the UI (`scenario.xml`, `config_summary.rst`, two launch
+     scripts whose header matches the golden file), and a Board was imported
+     into a new folder. The developer's real
+     `%APPDATA%\.acrn-configurator\config.json` kept its SHA-256 and its
+     2026-11-22 timestamp across every run.
+   - Same PC: an NSIS installer built from the same code (Tauri CLI 2.12.4)
+     installed for the current user, the installed application ran for 15 s
+     with its window and its WebView2 process, and the uninstaller removed the
+     files and the registry entry.
+   - Not covered: the installers built by CI were not installed on Windows 11
+     (downloading a CI artifact needs a GitHub login), the MSI was not
+     installed on Windows 11 (it needs elevation), and the PC is a developer
+     machine, not a clean one.
 4. **Remove old local packages (done).** The old packages in `build/` were
    deleted with the maintainer's agreement; only the package of the final
    build is kept.
@@ -760,10 +783,12 @@ virtual environment active, clean tree.
 | `make configurator` | `0bbd99ca1` | 87 s; `.deb` 13,942,452 bytes with a description and `/usr/share/doc/acrn-configurator/{copyright,THIRD-PARTY-NOTICES}` |
 | Fresh checkout | `0bbd99ca1` | `git clone`, new venv and empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, README steps: first `make configurator` passed; 464 s from clone to `.deb` (13,943,364 bytes); generated `scenario.json` and `allchecks.xsd` identical to the main tree |
 
-| CI, Linux packages job | `efc3c1b1a` | Run 50064620401: unit, lint, typecheck, Rust, Python and engine tests; `make configurator`, RPM and AppImage built and verified |
-| CI, Windows installers job (Windows Server 2022) | `efc3c1b1a` | Run 50064620401: the same test steps, MSI and NSIS built, WebView2 E2E suite passed, both installers installed, launched and uninstalled |
+| CI, Linux packages job | `132eb867c` | Run 50090232363: unit, lint, typecheck, Rust, Python and engine tests; `make configurator`, RPM and AppImage built and verified |
+| CI, Windows installers job (Windows Server 2022) | `132eb867c` | Run 50090232363: the same test steps, MSI and NSIS built, WebView2 E2E suite 7/7, both installers installed, launched and uninstalled |
+| Windows suite on a Windows 11 PC (build 26300, Node 24.14.0) | `132eb867c` (binary built from `ab4c0e5d2`; no Rust or frontend change since) | 7/7 from the normal temporary folder and from an 8.3 short path; real `config.json` unchanged |
+| NSIS install on the same PC | `4ebd879e5` (same Rust and frontend code) | Silent install, 15 s run with window and WebView2 process, silent uninstall; files and registry entry removed |
 
-Not run: an install on a physical Windows machine.
+Not run: the CI-built installers and the MSI on Windows 11 (Remaining Work, item 3).
 
 ## 9. Explicit Non-Goals
 

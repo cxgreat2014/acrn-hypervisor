@@ -513,11 +513,9 @@ On Windows, install the WebView2 Evergreen Runtime and the Edge WebDriver
 build matching it, then set `MSEDGEDRIVER` to the absolute path of
 `msedgedriver.exe`. `tauri-driver` treats an explicit `--native-driver` value
 as a path relative to its working directory instead of searching `PATH`, so
-the Windows suite passes `MSEDGEDRIVER` through only when it is set. A local
-Windows 11 smoke run of the suite passed 5/5 tests (about 6 seconds) against
-the normal release binary on 2026-11-22, before the engine moved into a Web
-Worker and the native commands switched to structured errors; it has not been
-rerun on Windows since.
+the Windows suite passes `MSEDGEDRIVER` through only when it is set. The suite
+last passed 7/7 tests (about 14 seconds) on Windows 11 on 2026-12-17, against
+an e2e build, with Node 24 and WebView2 159.
 
 ### Display environment
 
