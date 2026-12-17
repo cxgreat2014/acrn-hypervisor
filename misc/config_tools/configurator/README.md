@@ -243,7 +243,13 @@ acrn-configurator
 
 If `yarn` or `cargo` is not on `PATH`, the target prints
 `'yarn' or 'cargo' utility is not available` and fails without building a
-package. To build the RPM and AppImage as well, run
+package. The package installs `/usr/share/doc/acrn-configurator/copyright`
+and `THIRD-PARTY-NOTICES`, which `scripts/third_party_notices.py` writes to
+`src-tauri/target/notices/` from the Rust crates, bundled wheels and npm
+packages; `make configurator` runs it. A direct `yarn tauri build` that
+bundles the `.deb` fails with `"target/notices/copyright" does not exist`
+until you run `python scripts/third_party_notices.py` in this directory once.
+To build the RPM and AppImage as well, run
 `yarn tauri build --bundles rpm,appimage` in this directory after
 `make configurator`; they are written below
 `misc/config_tools/configurator/src-tauri/target/release/bundle/`.

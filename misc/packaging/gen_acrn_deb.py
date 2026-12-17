@@ -225,6 +225,9 @@ def create_configurator_deb(version, build_dir):
     add_cmd_list(cmd_list, 'bash -c "rm -f ./configurator/public/third-party/acrn_config_tools-3.0-py3-none-any.whl ./configurator/public/third-party/acrn_configurator_engine-0.1.0-py3-none-any.whl"', config_tools_path)
     add_cmd_list(cmd_list, 'python3 scripts/third_party_manager.py install', configurator_path)
     add_cmd_list(cmd_list, 'yarn', configurator_path)
+    # Licence files the .deb installs under /usr/share/doc (tauri.conf.json
+    # bundle.linux.deb.files); they read the wheels installed above.
+    add_cmd_list(cmd_list, 'python3 scripts/third_party_notices.py', configurator_path)
     # Package only the .deb this script publishes. The RPM and AppImage
     # bundlers download unpinned tools (linuxdeploy and its plugins) and a
     # failure there would discard an already built .deb; CI builds those

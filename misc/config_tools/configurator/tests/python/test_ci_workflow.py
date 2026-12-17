@@ -190,6 +190,25 @@ class LicenseTests(unittest.TestCase):
                         'setuptools includes LICENSE in the wheel automatically')
 
 
+class PackageNoticeTests(unittest.TestCase):
+    def test_deb_has_a_description_and_installs_the_notices(self):
+        bundle = json.loads(TAURI_CONFIG.read_text(encoding='utf-8'))['bundle']
+        for key in ['copyright', 'shortDescription', 'longDescription']:
+            self.assertTrue(bundle.get(key), f'bundle.{key} must not be empty')
+        files = bundle['linux']['deb']['files']
+        self.assertEqual(files['/usr/share/doc/acrn-configurator/copyright'],
+                         'target/notices/copyright')
+        self.assertEqual(files['/usr/share/doc/acrn-configurator/THIRD-PARTY-NOTICES'],
+                         'target/notices/THIRD-PARTY-NOTICES')
+
+    def test_deb_build_generates_the_notices_before_bundling(self):
+        script = GEN_DEB.read_text(encoding='utf-8')
+        generate = script.index('scripts/third_party_notices.py')
+        self.assertLess(script.index('third_party_manager.py install'), generate,
+                        'the notices read the installed wheels')
+        self.assertLess(generate, script.index("'yarn tauri build --bundles deb'"))
+
+
 class NativeSurfaceTests(unittest.TestCase):
     def test_content_security_policy_is_configured(self):
         config = json.loads(TAURI_CONFIG.read_text(encoding='utf-8'))

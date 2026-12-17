@@ -44,10 +44,10 @@
     ],
     "resources": [],
     "externalBin": [],
-    "copyright": "",
+    "copyright": "Copyright (c) 2017-2022, Project ACRN. BSD-3-Clause.",
     "category": "DeveloperTool",
-    "shortDescription": "",
-    "longDescription": "",
+    "shortDescription": "Graphical configuration tool for the ACRN hypervisor",
+    "longDescription": "ACRN Configurator edits ACRN hypervisor scenario configurations for a target board and generates the scenario XML, the configuration summary and the launch scripts of post-launched VMs.",
     "macOS": {
       "frameworks": [],
       "exceptionDomain": "",
@@ -57,7 +57,11 @@
     },
     "linux": {
       "deb": {
-        "depends": []
+        "depends": [],
+        "files": {
+          "/usr/share/doc/acrn-configurator/copyright": "target/notices/copyright",
+          "/usr/share/doc/acrn-configurator/THIRD-PARTY-NOTICES": "target/notices/THIRD-PARTY-NOTICES"
+        }
       }
     }
   }
