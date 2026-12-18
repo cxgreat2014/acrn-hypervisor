@@ -226,8 +226,8 @@ side-channel have been removed.
   capabilities, schemas, CPU affinity, and the Scenario;
 - `correctSwitches` returns RDT/CDP/VCAT switch corrections, and the store
   explicitly writes them to the document;
-- `setClosMask` writes one mask through immutable allocation/policy updates and
-  increments `dirty` and `revision`;
+- `setClosMask` writes one mask through immutable allocation/policy updates,
+  marks the document dirty and increments `revision`;
 - `hexToRange` / `rangeToHex` retain legacy truncation, padding, and
   noncontiguous-bit compression behavior, locked by snapshot tests;
 - saving still calls `buildCacheRegion(this.getCatView())` to normalize
@@ -274,10 +274,13 @@ Engine steps (`populateDefaults`, `validate`, summary, and launch-script
 generation) are awaited one after another in this order; nothing runs in
 parallel. If the workspace is reset or another Scenario is loaded before
 defaults are populated, the store abandons the save at `populateDefaults`
-without writing any file or replacing the new document. If the user edited the
-document after the save started, the save fails at the same step with "The
-Scenario changed while it was being saved", keeps the edited document and writes
-nothing; it never reports success for a snapshot that lost an edit.
+without writing any file or replacing the new document. If the document was
+edited after the save started and before defaults are populated, the save fails
+at the same step with "The Scenario changed while it was being saved", keeps the
+edited document and writes nothing. A VM added or removed later fails the save
+at the next step that writes a file. Other edits made after that point are not
+detected by the store; the editor is inert while a save runs, so the user
+interface cannot make them.
 
 While a save runs, `Config.vue` shows a blocking `BusyOverlay`
 (`.engine-busy-overlay`, `role="status"`) that stops pointer input to the page
@@ -292,8 +295,8 @@ keyboard focus (Tab) cannot reach the form either; it stays dimmed
 
 `PlatformPorts` contains:
 
-- `FsPort`: text read, atomic write, directory list/create, file deletion, and
-  path joining;
+- `FsPort`: text read, atomic write, directory list, file deletion, approval
+  and opening of a working folder, and path joining;
 - `DialogPort`: open and asynchronous confirm;
 - `HistoryPort`: read and append WorkingFolder/Board/Scenario history;
 - `WindowPort`: minimize, maximize, close, and developer tools;
@@ -485,7 +488,8 @@ must first generate XML Schema resources and `generated/scenario.json`, build
 the parent and engine wheels, and stage third-party assets.
 
 Native and browser E2E diagnostics go to `test-results/e2e/`. Unit and E2E
-inputs go to `coverage/vitest/`, `coverage/e2e/native.json`, and
+inputs go to `coverage/vitest/`, `coverage/e2e/native-<n>.json` (one for each
+native shard; a serial run writes `native.json`), and
 `coverage/e2e/browser.json`. Each E2E capture merges the page's
 `window.__coverage__` with the engine worker's counters, which the worker
 returns for a `coverage` message (`tests/e2e/engineCoverage.js`); the worker

@@ -172,9 +172,10 @@ option was found:
   options of msedgedriver (`additionalBrowserArguments`, `userDataFolder`,
   and so on) do not hide the host window.
 - Making the window invisible or moving it off-screen needs a change in the
-  application, and the Windows suite deliberately tests the normal release
-  binary, not an `e2e` build. A hidden or occluded WebView2 also throttles
-  rendering, which affects clicks and screenshots.
+  application. The `e2e` build that the Windows suite runs adds only the
+  dialog hook and the `ACRN_CONFIGURATOR_CONFIG_DIR` override; its window is
+  the normal one. A hidden or occluded WebView2 also throttles rendering,
+  which affects clicks and screenshots.
 - A separate window station, desktop or logon session needs services or
   credentials, which a test runner should not set up.
 
@@ -199,7 +200,7 @@ export WEBKIT_DISABLE_DMABUF_RENDERER=1
 Build the binaries first:
 
 ```bash
-yarn build:e2e     # Linux native suite; without the `e2e` feature the dialog hook is absent
+yarn build:e2e     # native suites (Linux and Windows); without the `e2e` feature the dialog hook is absent
 yarn build:web     # browser suite bundle in dist/
 ```
 

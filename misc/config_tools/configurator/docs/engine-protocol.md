@@ -91,8 +91,9 @@ Worker to page (`EngineWorkerResponse`):
   part of `window.__coverage__`.
 - Any other message `type` makes the worker throw. The page receives that, a
   failed worker script load, or a crash as an `error` event on the `Worker`; the
-  client then rejects every waiting request, including `ready`, with
-  `Error('The configuration engine worker failed: ...')`, classified as usual.
+  client then fails every waiting request with
+  `Error('The configuration engine worker failed: ...')`. A method request
+  rejects with it classified as usual; `ready` rejects with that `Error` itself.
   The worker keeps serving later requests if it is still alive.
 
 ### 1.4 Ordering, Concurrency, and Cancellation
@@ -315,7 +316,8 @@ class EngineError extends Error {
 }
 ```
 
-Every engine Promise rejects with an `EngineError`. `name` is always
+Every method request rejects with an `EngineError` (`ready` is the exception;
+see the worker failure above). `name` is always
 `EngineError`. `method` records the wire method of the request, and `cause`
 retains the failure as received on the page: the structured clone of the
 worker-side exception, a page-side exception (schema provider, JSON decoding),
@@ -349,15 +351,15 @@ implementations and registers payload adapters in `METHOD_REGISTRY`:
 
 | Registered name | Implementation called by the adapter |
 | --- | --- |
-| `loadBoard` | `loadBoard.main(board, path, scenarioJsonSchema)` |
-| `loadScenario` | `loadScenario.main(scenario, scenarioJsonSchema)` |
-| `validateBoardStructure` | `validateBoardStructure.main(board)` |
-| `validateScenarioStructure` | `validateScenarioStructure.main(scenario)` |
-| `validateScenario` | `validateScenario.main(board, scenario)` |
-| `generateLaunchScript` | `generateLaunchScript.main(board, scenario)` |
-| `populateDefaultValues` | `populateDefaultValues.main(scenario, scenarioJsonSchema)` |
-| `generateConfigSummary` | `generateConfigSummary.main(board, scenario)` |
-| `updateSchema` | `updateSchema.main(board, scenario)` |
+| `loadBoard` | `load_board.main(board, path, scenarioJsonSchema)` |
+| `loadScenario` | `load_scenario.main(scenario, scenarioJsonSchema)` |
+| `validateBoardStructure` | `validate_board_structure.main(board)` |
+| `validateScenarioStructure` | `validate_scenario_structure.main(scenario)` |
+| `validateScenario` | `validate_scenario.main(board, scenario)` |
+| `generateLaunchScript` | `generate_launch_script.main(board, scenario)` |
+| `populateDefaultValues` | `populate_default_values.main(scenario, scenarioJsonSchema)` |
+| `generateConfigSummary` | `generate_config_summary.main(board, scenario)` |
+| `updateSchema` | `update_schema.main(board, scenario)` |
 
 The dispatcher has only these rules:
 

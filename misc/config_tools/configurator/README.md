@@ -27,11 +27,13 @@ uploads installers. They are unsigned development builds.
 1. Open a completed workflow run on the repository's **Actions** page and
    download `configurator-linux` or `configurator-windows` (you need to be
    signed in to GitHub).
-2. Install it:
-   - Debian or Ubuntu: `sudo apt install ./acrn-configurator-<version>.deb`,
-     then run `acrn-configurator`.
-   - Windows 10 or 11: run the MSI or the NSIS `-setup.exe` installer, then
-     start **ACRN Configurator** from the Start menu.
+2. Unpack the download and install it:
+   - Debian or Ubuntu: the package is in the `build/` folder of the download.
+     Run `sudo apt install ./build/acrn-configurator-<version>.deb`, then
+     `acrn-configurator`.
+   - Windows 10 or 11: run the MSI in the `msi/` folder or the `-setup.exe`
+     installer in the `nsis/` folder, then start **acrn-configurator** from
+     the Start menu.
 
 ### Build from source on Linux
 
@@ -379,10 +381,12 @@ after a failure downloads only the files that are still missing.
 - **Use a proxy.** The asset downloads (Python `requests`) and Cargo honor
   `HTTPS_PROXY` and `HTTP_PROXY`. Yarn Classic reads its own setting:
   `yarn config set https-proxy http://proxy.example:8080`.
-- **Pre-seed the assets.** Copy `public/third-party/` from a machine that
-  completed the install. The installer checks each file against the SHA-256
-  in `third_party/library.json` and reuses every file that matches, so only
-  missing or changed files are fetched.
+- **Pre-seed the assets.** Copy `public/third-party/` and
+  `build/third-party-state/` from a machine that completed the install; with
+  both, nothing is downloaded. With `public/third-party/` alone the installer
+  reuses the wheels at its top level, after checking each against the SHA-256
+  in `third_party/library.json`, but downloads the Pyodide archive and the
+  wheels under `pyodide/` again.
 - **RPM and AppImage only.** A download timeout of the AppImage bundler fails
   with `` failed to bundle project: `timeout: global` ``; that is a network
   failure. `failed to run linuxdeploy` was also seen several times while the
