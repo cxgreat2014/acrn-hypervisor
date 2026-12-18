@@ -1,5 +1,7 @@
 # ACRN Configurator
 
+[![Configurator CI](https://github.com/projectacrn/acrn-hypervisor/actions/workflows/configurator.yml/badge.svg)](https://github.com/projectacrn/acrn-hypervisor/actions/workflows/configurator.yml)
+
 ACRN Configurator is a desktop application for creating and editing ACRN
 configurations. It uses Vue 3 for the user interface and Tauri 2 for native file
 access, window management, and packaging.
@@ -720,13 +722,27 @@ for pushes and pull requests that change the Configurator, its configuration
 schemas, or its packaging inputs. It can also be started manually with **Run
 workflow** in GitHub Actions.
 
-The workflow generates schema inputs explicitly, installs the parent and
-editable engine packages, runs the JavaScript, engine Python, and manager Python
-suites, builds on Ubuntu 22.04 and Windows 2022, and uploads these artifacts for
-30 days:
+A new push to the same branch cancels the run that is still in progress for
+it. The workflow has three jobs:
 
-- `configurator-linux`: Debian, RPM, and AppImage packages;
-- `configurator-windows`: MSI and NSIS installers.
+| Job | Runner | Tests | Builds and checks |
+| --- | --- | --- | --- |
+| Linux packages | `ubuntu-22.04` | Unit and component tests, lint, typecheck, format; Rust tests, `cargo fmt`, clippy; engine and manager Python tests | `make configurator` (`.deb`), then RPM and AppImage |
+| Windows installers | `windows-2022` | The same test steps, then the WebView2 E2E suite | MSI and NSIS installers; installs, launches and uninstalls both |
+| Windows 11 installer check | `windows-11-arm` | None | Installs, launches and uninstalls the MSI and NSIS installers the Windows job uploaded |
+
+Both build jobs use Node.js 22, Python 3.12 and Rust 1.90.0, generate the
+schema inputs explicitly, and install the parent and editable engine packages
+before the tests. The build jobs time out after 90 minutes and the installer
+check after 30.
+
+Each run uploads these artifacts and keeps them for 30 days:
+
+| Artifact | Contents |
+| --- | --- |
+| `configurator-linux` | Debian, RPM, and AppImage packages |
+| `configurator-windows` | MSI and NSIS installers (x64) |
+| `configurator-windows-e2e` | WebView2 E2E diagnostics and the MSI install logs; uploaded even when the job fails |
 
 The Windows job bundles the installers from the release executable, rebuilds
 it with `yarn build:e2e`, and runs the WebView2 E2E suite
@@ -746,7 +762,14 @@ the network-dependent build described in
 [Network access during the build](#network-access-during-the-build).
 
 Download artifacts from the completed workflow run on the repository's
-**Actions** page. These CI packages are unsigned development builds, not signed
+**Actions** page, or with the GitHub CLI (both need a GitHub login):
+
+```bash
+gh run list --workflow configurator.yml --limit 5
+gh run download <run-id> --name configurator-linux
+```
+
+These CI packages are unsigned development builds, not signed
 release installers. The latest local verification, and what has not been
 verified yet, is recorded in section 8 and under Remaining Work of the
 [refactoring plan](docs/refactoring-plan.md).
