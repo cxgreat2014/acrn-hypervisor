@@ -1132,6 +1132,10 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             ${configComponentProxy()}
             const store = globals.$pinia._s.get('scenario');
             const out = {};
+            // Take the CAT field now. The synthetic documents set below can
+            // make the form render again on its Basic tab, for example when
+            // a validation scheduled by an earlier edit finishes meanwhile.
+            const cat = findComponentByName('CAT');
             const saved = {
                 doc: store.doc,
                 board: store.board,
@@ -1201,7 +1205,6 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
                 out.cpuAffinityFound = updates;
                 store.updateActiveForm = saved.updateActiveForm;
 
-                const cat = findComponentByName('CAT');
                 out.catFound = Boolean(cat);
                 if (cat) {
                     const savedCat = {root: cat.rootFormData, info: cat.CAT_INFO};
