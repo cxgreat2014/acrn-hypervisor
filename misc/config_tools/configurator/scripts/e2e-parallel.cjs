@@ -37,7 +37,7 @@ const {
     checkTools, describeMode, displayMode, killAllDisplaysNow, signalTree, startDisplay,
     stopAllDisplays,
 } = require('./e2e-display.cjs')
-const {reportedFailures, retryDecision} = require('./e2e-retry.cjs')
+const {reportedFailures, retryDecision, withTapReporter} = require('./e2e-retry.cjs')
 
 const packageRoot = path.resolve(__dirname, '..')
 const e2eDir = path.join(packageRoot, 'coverage', 'e2e')
@@ -214,12 +214,14 @@ const runningChildren = new Set()
 
 function spawnJob(job, env, log) {
     return new Promise(resolve => {
+        // counts() and failed() read TAP. Node 23 and newer print the spec
+        // reporter even when the output is piped, so always ask for TAP.
         const reporterArgs = job.results
             ? [
                 '--test-reporter=tap', '--test-reporter-destination=stdout',
                 `--test-reporter=${reporter}`, `--test-reporter-destination=${job.resultsPath}`,
             ]
-            : []
+            : withTapReporter([])
         const child = spawn(process.execPath, [
             '--test',
             '--test-concurrency=1',
