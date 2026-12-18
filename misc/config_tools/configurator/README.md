@@ -17,6 +17,107 @@ The Configurator can:
 For a task-oriented guide, see the
 [ACRN Configurator Tool tutorial](../../../doc/tutorials/acrn_configurator_tool.rst).
 
+## Quick start
+
+### Install a ready-made build
+
+Each run of the [Configurator workflow](#continuous-integration-packages)
+uploads installers. They are unsigned development builds.
+
+1. Open a completed workflow run on the repository's **Actions** page and
+   download `configurator-linux` or `configurator-windows` (you need to be
+   signed in to GitHub).
+2. Install it:
+   - Debian or Ubuntu: `sudo apt install ./acrn-configurator-<version>.deb`,
+     then run `acrn-configurator`.
+   - Windows 10 or 11: run the MSI or the NSIS `-setup.exe` installer, then
+     start **ACRN Configurator** from the Start menu.
+
+### Build from source on Linux
+
+Install the tools listed under
+[Install prerequisites](#1-install-prerequisites) (Git, Python 3.9 or newer,
+Node.js 22, Yarn Classic, Rust 1.90 or newer, and the Debian packages shown
+there). Then:
+
+```bash
+git clone https://github.com/projectacrn/acrn-hypervisor.git
+cd acrn-hypervisor/misc/config_tools/configurator
+python3 -m venv "$HOME/.venvs/acrn-configurator"
+source "$HOME/.venvs/acrn-configurator/bin/activate"
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+yarn install --frozen-lockfile
+
+cd ../../..
+make configurator
+sudo apt install "./$(ls -t build/acrn-configurator-*.deb | head -n 1)"
+acrn-configurator
+```
+
+The build downloads third-party assets; see
+[Network access during the build](#network-access-during-the-build) if it
+stops on a download.
+
+### Build from source on Windows
+
+Install the tools listed under
+[Install prerequisites](#1-install-prerequisites), including `xmllint` on
+`PATH`. Clone the repository, create and activate a Python virtual
+environment, and run `python -m pip install -r requirements.txt` in
+`misc\config_tools\configurator`. Then, from the repository root:
+
+```bat
+cd misc\config_tools
+python scenario_config\schema_slicer.py
+python scenario_config\jsonschema\converter.py
+xmllint --version
+xmllint --xinclude schema\datachecks.xsd > schema\allchecks.xsd
+python -m build
+python -m build configurator\engine\python
+
+cd configurator
+python scripts\third_party_manager.py install
+yarn install --frozen-lockfile
+yarn build
+```
+
+The installers are written below `src-tauri\target\release\bundle\msi` and
+`src-tauri\target\release\bundle\nsis`. [Build on Windows](#build-on-windows)
+explains each step and what to do when you rebuild.
+
+### First run
+
+1. Start ACRN Configurator.
+2. Under **Start a new configuration**, choose a working folder and select
+   **Use this Folder**. To continue earlier work, choose the folder under
+   **Use an existing configuration** and select **Open Folder** instead.
+3. Select **Browse for file…**, pick the Board XML file that ACRN Board
+   Inspector produced, and select **Import Board File**.
+4. Select **Create Scenario…** and choose Shared, Partitioned, or Hybrid, or
+   import an existing Scenario file.
+5. Edit the hypervisor and VM settings, then select
+   **Save Scenario and Launch Scripts**.
+
+A valid configuration saves `scenario.xml`, `config_summary.rst`, and one
+`launch_user_vm_id<n>.sh` for each post-launched VM in the working folder.
+The [ACRN Configurator Tool tutorial](../../../doc/tutorials/acrn_configurator_tool.rst)
+describes every screen.
+
+### Develop
+
+After one full build, from `misc/config_tools/configurator`:
+
+```bash
+yarn dev        # run the application with live reload
+yarn test       # unit and component tests
+yarn test:e2e   # end-to-end suites
+```
+
+See [Run in development mode](#run-in-development-mode),
+[Unit and component tests](#unit-and-component-tests), and
+[End-to-end tests](#end-to-end-tests).
+
 ## Application layout
 
 The single application root is `misc/config_tools/configurator/`; run its Yarn,
@@ -79,10 +180,9 @@ are listed in the
 
 ## Supported platforms
 
-- Linux: Debian packages (`.deb`), RPM packages and an AppImage. The Tauri
-  configuration builds every bundle type (`"targets": "all"`), so
-  `make configurator` succeeds only when all three bundles build; see
-  [Network access during the build](#network-access-during-the-build).
+- Linux: Debian packages (`.deb`), RPM packages and an AppImage.
+  `make configurator` builds only the `.deb`; CI builds the RPM and the
+  AppImage in a separate step with `yarn tauri build --bundles rpm,appimage`.
 - Windows 10 and 11: MSI and NSIS installers when built on Windows.
 - Native WebDriver suites exist for Linux/WebKitGTK and Windows/WebView2; see
   [End-to-end tests](#end-to-end-tests) for where each one runs.
@@ -351,9 +451,9 @@ yarn build
 Installers are written below
 `src-tauri\target\release\bundle\msi` and
 `src-tauri\target\release\bundle\nsis`. CI builds these Windows packages,
-runs the WebView2 WebDriver suite against the release executable, and
 silently installs, launches, and uninstalls the MSI and the NSIS installer as
-smoke tests.
+smoke tests, and runs the WebView2 WebDriver suite against a separate e2e
+build (see [End-to-end tests](#end-to-end-tests)).
 
 ## Configuration workflow and save behavior
 

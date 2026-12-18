@@ -36,6 +36,34 @@ The above Getting Started Guide steps use a prebuilt Debian package to install
 the ACRN Configurator. :ref:`acrn_configurator_tool_source` describes how to
 build the Debian package.
 
+.. _acrn_configurator_tool_quick_start:
+
+Quick Start
+***********
+
+If you already have a board configuration file and the ACRN Configurator is
+installed, these steps produce a scenario and launch scripts:
+
+#. Start the ACRN Configurator.
+
+#. Under **Start a new configuration**, choose a working folder and click
+   **Use this Folder**. To continue earlier work, choose the folder under
+   **Use an existing configuration** and click **Open Folder** instead.
+
+#. Click **Browse for file…**, select your board configuration file, and
+   click **Import Board File**.
+
+#. Click **Create Scenario…** and choose a shared, partitioned, or hybrid
+   scenario, or import an existing scenario configuration file.
+
+#. Configure the hypervisor and VM parameters, then click
+   **Save Scenario and Launch Scripts**.
+
+When the configuration is valid, the working folder contains
+``scenario.xml``, ``config_summary.rst``, and one launch script for each
+post-launched User VM. The rest of this guide describes each step in detail.
+To build the tool yourself, see :ref:`acrn_configurator_tool_source`.
+
 Scenario Error Checking
 ***********************
 
