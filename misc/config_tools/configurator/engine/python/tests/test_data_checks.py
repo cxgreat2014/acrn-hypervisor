@@ -12,6 +12,7 @@ import copy
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -436,6 +437,21 @@ class DataCheckTests(unittest.TestCase):
         self.assertEqual(
             [], sorted(set(range(1, len(self.asserts) + 1)) - failed), "checks no case covers"
         )
+
+    def test_checks_address_the_document_from_its_root_element(self):
+        # A check is evaluated on the acrn-config element, without a
+        # document node above it. XSD 1.1 leaves "/" and "//" at the start of
+        # a path undefined there, and xmlschema 3 answers them with nothing.
+        absolute = re.compile(r"(?<![\w\])\.*@:'\"$/-])/")
+        offending = [
+            " ".join(check.get("test").split())
+            for check in self.asserts
+            if absolute.search(check.get("test"))
+        ]
+        self.assertEqual([], offending)
+
+    def test_building_the_validator_raises_no_warning(self):
+        self.assertEqual([], self.construction_warnings)
 
     def test_every_case_fails_a_check(self):
         idle = [case.__name__ for case in CASES if not self.results[case.__name__]["checks"]]

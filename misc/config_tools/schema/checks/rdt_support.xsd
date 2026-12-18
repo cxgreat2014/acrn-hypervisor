@@ -3,31 +3,31 @@
            xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:acrn="https://projectacrn.org">
 
-  <xs:assert test="if (//VCAT_ENABLED = 'y')
-                   then (//CDP_ENABLED = 'n' and //RDT_ENABLED = 'y')
+  <xs:assert test="if (.//VCAT_ENABLED = 'y')
+                   then (.//CDP_ENABLED = 'n' and .//RDT_ENABLED = 'y')
                    else true()">
     <xs:annotation acrn:severity="error" acrn:report-on="//CDP_ENABLED">
       <xs:documentation>Hypervisor Virtual Cache Allocation Technology may be enabled only when hypervisor Code and Data Prioritization is disabled.</xs:documentation>
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="if (//RDT_ENABLED = 'y' and //CDP_ENABLED = 'y')
-                   then (count(//capability[./@id = 'CDP']) = count(//cache[./@level = '2' or ./@level = '3']))
+  <xs:assert test="if (.//RDT_ENABLED = 'y' and .//CDP_ENABLED = 'y')
+                   then (count(.//capability[./@id = 'CDP']) = count(.//cache[./@level = '2' or ./@level = '3']))
                    else true()">
     <xs:annotation acrn:severity="error" acrn:report-on="//CDP_ENABLED">
       <xs:documentation>Code and Data Prioritization can only be opened when all L2 and L3 cache region has 'CDP' capability.</xs:documentation>
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="if (count(//virtual_cat_support[text() = 'y']) > 0)
-                   then (//RDT_ENABLED = 'y' and //VCAT_ENABLED = 'y')
+  <xs:assert test="if (count(.//virtual_cat_support[text() = 'y']) > 0)
+                   then (.//RDT_ENABLED = 'y' and .//VCAT_ENABLED = 'y')
                    else true()">
     <xs:annotation acrn:severity="error" acrn:report-on="//VCAT_ENABLED">
       <xs:documentation>VM Virtual Cache Allocation Technology may be enabled only when hypervisor Virtual Cache Allocation Technology is enabled.</xs:documentation>
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in //vm satisfies $vm//load_order != 'SERVICE_VM' or count($vm//lapic_passthrough[text() = 'y']) = 0 or count(//nested_virtualization_support[text() = 'y']) > 0">
+  <xs:assert test="every $vm in .//vm satisfies $vm//load_order != 'SERVICE_VM' or count($vm//lapic_passthrough[text() = 'y']) = 0 or count(.//nested_virtualization_support[text() = 'y']) > 0">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm//lapic_passthrough">
       <xs:documentation>The Service VM may not use LAPIC passthrough unless hypervisor Nested Virtualization is enabled.</xs:documentation>
     </xs:annotation>
@@ -47,16 +47,16 @@ This error cannot be fixed by adjusting the configuration. Report a `GitHub issu
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $needed in number-of-clos-id-needed(/acrn-config) satisfies
-                   every $capacity in min(//caches/cache/capability[@id='CAT']/clos_number) satisfies
+  <xs:assert test="every $needed in number-of-clos-id-needed(.) satisfies
+                   every $capacity in min(.//caches/cache/capability[@id='CAT']/clos_number) satisfies
                    $needed &lt; $capacity">
     <xs:annotation acrn:severity="error" acrn:report-on="/acrn-config/hv/CACHE_REGION">
       <xs:documentation>The current CAT configuration requires {string($needed)} CLOS IDs, which exceeds the capacity of the platform which supports {string($capacity)} at most.</xs:documentation>
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $cache in //CACHE_ALLOCATION satisfies
-                   every $ssram in //caches/cache[@level=$cache/CACHE_LEVEL and @id=$cache/CACHE_ID]/capability[@id='Software SRAM'] satisfies
+  <xs:assert test="every $cache in .//CACHE_ALLOCATION satisfies
+                   every $ssram in .//caches/cache[@level=$cache/CACHE_LEVEL and @id=$cache/CACHE_ID]/capability[@id='Software SRAM'] satisfies
                    every $policy in $cache/POLICY satisfies
                    bitwise-and($policy/CLOS_MASK, $ssram/waymask) = 0">
     <xs:annotation acrn:severity="error" acrn:report-on="/acrn-config/hv/CACHE_REGION">

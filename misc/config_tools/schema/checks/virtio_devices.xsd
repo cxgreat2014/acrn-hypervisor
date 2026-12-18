@@ -5,16 +5,16 @@
            xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:acrn="https://projectacrn.org">
 
-  <xs:assert test="every $vm in /acrn-config/vm satisfies
+  <xs:assert test="every $vm in vm satisfies
                    every $vsock in $vm/virtio_devices/vsock satisfies
-                   count(//virtio_devices/vsock[text()=$vsock]) = 1
+                   count(.//virtio_devices/vsock[text()=$vsock]) = 1
                    ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">
       <xs:documentation>VM "{$vm/name}" repeats a vsock CID assignment: {$vsock}, used in this VM or another VM. Make all vsock CID values unique.</xs:documentation>
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in /acrn-config/vm[./virtio_devices/gpu[display_type = 'Full screen']] satisfies
+  <xs:assert test="every $vm in vm[./virtio_devices/gpu[display_type = 'Full screen']] satisfies
                    $vm/virtio_devices/gpu/displays/display/monitor_id/text() != ''
                    ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">
@@ -22,7 +22,7 @@
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in /acrn-config/vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
+  <xs:assert test="every $vm in vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
                    (count($vm//window_resolutions) = count($vm//horizontal_offset)
                    and count($vm//window_resolutions) = count($vm//vertical_offset)
                    and count($vm//horizontal_offset) = count($vm//vertical_offset))
@@ -32,7 +32,7 @@
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in /acrn-config/vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
+  <xs:assert test="every $vm in vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
                    $vm/virtio_devices/gpu/displays/display//window_resolutions/text() != ''
                    ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">
@@ -40,7 +40,7 @@
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in /acrn-config/vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
+  <xs:assert test="every $vm in vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
                    $vm/virtio_devices/gpu/displays/display//horizontal_offset/text() != ''
                    ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">
@@ -48,7 +48,7 @@
     </xs:annotation>
   </xs:assert>
 
-    <xs:assert test="every $vm in /acrn-config/vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
+    <xs:assert test="every $vm in vm[./virtio_devices/gpu[display_type = 'Window']] satisfies
                      $vm/virtio_devices/gpu/displays/display//vertical_offset/text() != ''
                      ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">
@@ -56,9 +56,9 @@
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in /acrn-config/vm[./virtio_devices/gpu[display_type = 'Full screen']] satisfies
+  <xs:assert test="every $vm in vm[./virtio_devices/gpu[display_type = 'Full screen']] satisfies
                    every $monitor_id in $vm/virtio_devices/gpu/displays/display/monitor_id satisfies
-                   count(//gpu[display_type = 'Full screen']//monitor_id[./text()=$monitor_id]) = 1
+                   count(.//gpu[display_type = 'Full screen']//monitor_id[./text()=$monitor_id]) = 1
                    ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">
       <xs:documentation>The monitor id "{$monitor_id}" has been assigned multiple times to VM "{$vm/name}". 
@@ -66,7 +66,7 @@ Choose a different monitor id or remove some of the virtual displays which have 
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in /acrn-config/vm satisfies
+  <xs:assert test="every $vm in vm satisfies
                    count($vm/virtio_devices/gpu[display_type = 'Full screen']/displays/display) &lt; 5
                    ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">
@@ -75,7 +75,7 @@ Remove some of the virtual displays so that the total number does not exceed tha
     </xs:annotation>
   </xs:assert>
 
-  <xs:assert test="every $vm in /acrn-config/vm satisfies
+  <xs:assert test="every $vm in vm satisfies
                    count($vm/virtio_devices/gpu[display_type = 'Window']/displays/display) &lt; 3
                    ">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm">

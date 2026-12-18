@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from unittest import mock
 
 from lxml import etree
@@ -289,6 +290,18 @@ class EngineOperationTests(unittest.TestCase):
         self.assertIsInstance(result["syntactic_errors"], list)
         self.assertIsInstance(result["semantic_errors"], list)
         self.assertEqual([], result["syntactic_errors"])
+
+    def test_validate_scenario_does_not_warn_about_assert_paths(self):
+        # xmlschema warns about every data check that uses an absolute
+        # XPath. The engine validates after every edit, so such warnings
+        # would flood the console.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            self.call(
+                "validateScenario",
+                {"board": self.board, "scenario": self.scenario},
+            )
+        self.assertEqual([], [str(warning.message) for warning in caught])
 
     def test_validate_scenario_reports_duplicate_service_vm(self):
         root = etree.fromstring(self.scenario.encode("utf-8"))

@@ -72,26 +72,6 @@ class ScenarioValidator:
         """Initialize the validator with preprocessed schemas in ElementTree."""
         self.schema = xmlschema.XMLSchema11(schema_etree)
         self.datachecks = xmlschema.XMLSchema11(datachecks_etree) if datachecks_etree else None
-        if self.datachecks:
-            self.use_document_root_for_assertions(self.datachecks)
-
-    @staticmethod
-    def use_document_root_for_assertions(schema):
-        # xmlschema 3 evaluates assertions with fragment=True, which makes
-        # absolute paths empty even when the input is an XMLResource. Wrap
-        # only this schema's tokens to restore the unified document root used
-        # by xmlschema 1.9.2. Legacy contexts lack these node APIs and are
-        # deliberately left unchanged.
-        for assertion in schema.iter_components(xmlschema.validators.assertions.XsdAssert):
-            evaluate = assertion.token.evaluate
-
-            def evaluate_with_document(context, evaluate=evaluate):
-                root = getattr(context, "root", None)
-                if getattr(context, "document", None) is None and hasattr(root, "get_document_node"):
-                    context.document = root.get_document_node(replace=False, as_parent=False)
-                return evaluate(context)
-
-            assertion.token.evaluate = evaluate_with_document
 
     def check_syntax(self, scenario_etree):
         errors = []
