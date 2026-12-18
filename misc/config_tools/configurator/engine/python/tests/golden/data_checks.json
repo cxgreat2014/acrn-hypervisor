@@ -1,0 +1,785 @@
+{
+  "cdp_not_on_every_cache": {
+    "checks": [
+      37
+    ],
+    "errors": [
+      {
+        "message": "Code and Data Prioritization can only be opened when all L2 and L3 cache region has 'CDP' capability.",
+        "paths": [
+          "/acrn-config/hv/FEATURES/RDT/CDP_ENABLED"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "clos_mask_overlaps_software_sram": {
+    "checks": [
+      42
+    ],
+    "errors": [
+      {
+        "message": "VM 'POST_STD_VM1' vCPU '0' cannot use chunk(s) [0, 1] of L3 cache (cache ID: 0x0) as those chunks are consumed by software SRAM. ",
+        "paths": [
+          "/acrn-config/hv/CACHE_REGION"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "debug_build_without_serial_console": {
+    "checks": [
+      33
+    ],
+    "errors": [
+      {
+        "message": "Select a hypervisor serial console port when Build type is Debug, or use Build type Release if no serial console is available.",
+        "paths": [
+          "/acrn-config/hv/BUILD_TYPE"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "five_full_screen_displays": {
+    "checks": [
+      27
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" support 4 virtual displays at most in the full screen mode. \nRemove some of the virtual displays so that the total number does not exceed that limit.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "full_screen_without_monitor": {
+    "checks": [
+      21
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\": monitor ID is required for \"full screen\" virtual display.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "io_port_twice_in_one_vm": {
+    "checks": [
+      30
+    ],
+    "errors": [
+      {
+        "message": "VM \"ACRN_Service_VM\" may not duplicate use of port \"0x2F8.\"",
+        "paths": [
+          "/acrn-config/hv/vuart_connections/vuart_connection[1]/endpoint[1]/io_port"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "ivshmem_region_without_name": {
+    "checks": [
+      35
+    ],
+    "errors": [
+      {
+        "message": "InterVM shared memory region name must be set ",
+        "paths": [
+          "/acrn-config/hv/FEATURES/IVSHMEM/IVSHMEM_REGION/NAME"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "ivshmem_vbdf_out_of_range": {
+    "checks": [
+      12
+    ],
+    "errors": [
+      {
+        "message": "For post launched VM, the \"device\" value of a virtual BDF, which is used by POST_STD_VM1, shall not be '00', '01', '02' or '1f', i.e., the allowed values are between 03 and 1e, inclusive.",
+        "paths": [
+          "/acrn-config/hv/FEATURES/IVSHMEM/IVSHMEM_REGION/IVSHMEM_VMS/IVSHMEM_VM"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "ivshmem_vm_twice_in_region": {
+    "checks": [
+      34
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" may not be duplicated in the list of VMs that have access to the Inter-VM shared memory region \"region\".",
+        "paths": [
+          "/acrn-config/hv/FEATURES/IVSHMEM/IVSHMEM_REGION/NAME"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "mixed_core_types": {
+    "checks": [
+      6
+    ],
+    "errors": [
+      {
+        "message": "The physical CPUs allocated to VM \"POST_STD_VM1\" have both performance cores: 0 and efficiency cores: 8, which is unsupported. Choose either all performance or all efficiency cores for CPU affinity.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "monitor_in_two_vms": {
+    "checks": [
+      26
+    ],
+    "errors": [
+      {
+        "message": "The monitor id \"0\" has been assigned multiple times to VM \"POST_STD_VM1\". \nChoose a different monitor id or remove some of the virtual displays which have the same monitor id.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "more_memory_than_the_board": {
+    "checks": [
+      44
+    ],
+    "errors": [
+      {
+        "message": "The total memory size allocated to all VMs is larger then available host memory (100003071.0 MB > 32541.37109375 MB). Reduce total allocated User VM memory size.",
+        "paths": [
+          "/acrn-config/vm[2]/memory",
+          "/acrn-config/vm[3]/memory",
+          "/acrn-config/vm[4]/memory"
+        ],
+        "severity": "warning"
+      }
+    ]
+  },
+  "owned_pcpu_shared": {
+    "checks": [
+      4
+    ],
+    "errors": [
+      {
+        "message": "Physical CPU 0 is assigned to a VM \"[POST_STD_VM1]\" exclusively owns the physical CPUs assigned to it. Look for, and probably remove, any affinity assignments to CPU 0 in these VMs POST_STD_VM2 settings.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity",
+          "/acrn-config/vm[4]/cpu_affinity"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "p2sb_with_hidden_device": {
+    "checks": [
+      11,
+      15
+    ],
+    "errors": [
+      {
+        "message": "Can't passthrough P2SB to VM POST_STD_VM1 because '00:1f.1' is set as a hidden device\".",
+        "paths": [
+          "/acrn-config/vm[2]/mmio_resources/p2sb"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "This pre-launched VM \"POST_STD_VM1\" (ID: 1) must have a VM ID value less than the service VM (ID: 0). Adjust the VM ID values to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "pci_device_in_two_vms": {
+    "checks": [
+      43
+    ],
+    "errors": [
+      {
+        "message": "The PCI device '00:14.0 USB controller' has been assigned multiple times to VM(s) '[POST_STD_VM1, POST_STD_VM2]'  ",
+        "paths": [
+          "/acrn-config/vm[2]",
+          "/acrn-config/vm[4]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "pcpu_not_on_board": {
+    "checks": [
+      1
+    ],
+    "errors": [
+      {
+        "message": "The physical CPU 999 allocated to VM \"POST_STD_VM1\" does not exist on the target board. Remove this CPU from the CPU affinity setting.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity/pcpu[1]/pcpu_id"
+        ],
+        "severity": "warning"
+      }
+    ]
+  },
+  "pcpu_twice_in_one_vm": {
+    "checks": [
+      2
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" repeats a physical CPU affinity assignment: [0, 1, 0]. Remove the duplicates.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity"
+        ],
+        "severity": "warning"
+      }
+    ]
+  },
+  "post_launched_vm_before_service_vm": {
+    "checks": [
+      16
+    ],
+    "errors": [
+      {
+        "message": "This post-launched VM \"POST_STD_VM1\" (ID: 1) must have a VM ID value greater than the service VM (ID: 9). Adjust the VM ID values to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "pre_launched_vm_after_service_vm": {
+    "checks": [
+      15
+    ],
+    "errors": [
+      {
+        "message": "This pre-launched VM \"POST_STD_VM1\" (ID: 1) must have a VM ID value less than the service VM (ID: 0). Adjust the VM ID values to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "pre_rtvm_with_low_software_sram": {
+    "checks": [
+      3,
+      7,
+      15,
+      18,
+      40
+    ],
+    "errors": [
+      {
+        "message": "Because physical CPU 0 is assigned to a Real-time VM \"POST_STD_VM1\", it may not be shared with any other VM. Look for, and probably remove, duplicate affinity assignments to CPU 0 in these VM [POST_STD_VM1, POST_STD_VM2] settings.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity",
+          "/acrn-config/vm[4]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "CPU 0 can not be assigned to Real-time VM \"POST_STD_VM1\". Remove CPU 0 affinity setting for this VM.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "Pre-launched RTVM(s) POST_STD_VM1 and post-launched RTVMs POST_RT_VM1 may not coexist. Adjust the VM type of these VMs to Standard to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]/vm_type",
+          "/acrn-config/vm[3]/vm_type"
+        ],
+        "severity": "warning"
+      },
+      {
+        "message": "The physical software SRAM region may not overlap with pre-defined regions in any VM.\n\nWhen a pre-launched RTVM is enabled, the physical software SRAM is allocated to it at the same guest physical\naddress. Thus it is assumed that the software SRAM region does not overlap with any pre-defined region in the\npre-launched VM, such as the guest PCI hole which resides at 2GB - 3.5GB.\n\nThis error cannot be fixed by adjusting the configuration. Report a `GitHub issue <https://github.com/projectacrn/acrn-hypervisor/issues>`_ if you receive this error.",
+        "paths": [
+          "/acrn-config/hv/FEATURES/SSRAM/SSRAM_ENABLED"
+        ],
+        "severity": "warning"
+      },
+      {
+        "message": "This pre-launched VM \"POST_STD_VM1\" (ID: 1) must have a VM ID value less than the service VM (ID: 0). Adjust the VM ID values to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "rtvm_on_pcpu0": {
+    "checks": [
+      3,
+      6,
+      7
+    ],
+    "errors": [
+      {
+        "message": "Because physical CPU 0 is assigned to a Real-time VM \"POST_RT_VM1\", it may not be shared with any other VM. Look for, and probably remove, duplicate affinity assignments to CPU 0 in these VM [POST_STD_VM1, POST_RT_VM1, POST_STD_VM2] settings.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity",
+          "/acrn-config/vm[3]/cpu_affinity",
+          "/acrn-config/vm[4]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "CPU 0 can not be assigned to Real-time VM \"POST_RT_VM1\". Remove CPU 0 affinity setting for this VM.",
+        "paths": [
+          "/acrn-config/vm[3]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "The physical CPUs allocated to VM \"POST_RT_VM1\" have both performance cores: 0 and efficiency cores: 11, which is unsupported. Choose either all performance or all efficiency cores for CPU affinity.",
+        "paths": [
+          "/acrn-config/vm[3]/cpu_affinity"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "rtvm_pcpu_shared": {
+    "checks": [
+      3,
+      6
+    ],
+    "errors": [
+      {
+        "message": "Because physical CPU 10 is assigned to a Real-time VM \"POST_RT_VM1\", it may not be shared with any other VM. Look for, and probably remove, duplicate affinity assignments to CPU 10 in these VM [POST_STD_VM1, POST_RT_VM1] settings.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity",
+          "/acrn-config/vm[3]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "The physical CPUs allocated to VM \"POST_STD_VM1\" have both performance cores: [0, 1] and efficiency cores: 10, which is unsupported. Choose either all performance or all efficiency cores for CPU affinity.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "rtvms_of_two_load_orders": {
+    "checks": [
+      3,
+      7,
+      15,
+      18
+    ],
+    "errors": [
+      {
+        "message": "Because physical CPU 0 is assigned to a Real-time VM \"POST_STD_VM1\", it may not be shared with any other VM. Look for, and probably remove, duplicate affinity assignments to CPU 0 in these VM [POST_STD_VM1, POST_STD_VM2] settings.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity",
+          "/acrn-config/vm[4]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "CPU 0 can not be assigned to Real-time VM \"POST_STD_VM1\". Remove CPU 0 affinity setting for this VM.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "Pre-launched RTVM(s) POST_STD_VM1 and post-launched RTVMs POST_RT_VM1 may not coexist. Adjust the VM type of these VMs to Standard to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]/vm_type",
+          "/acrn-config/vm[3]/vm_type"
+        ],
+        "severity": "warning"
+      },
+      {
+        "message": "This pre-launched VM \"POST_STD_VM1\" (ID: 1) must have a VM ID value less than the service VM (ID: 0). Adjust the VM ID values to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "service_vm_lapic_passthrough": {
+    "checks": [
+      39
+    ],
+    "errors": [
+      {
+        "message": "The Service VM may not use LAPIC passthrough unless hypervisor Nested Virtualization is enabled.",
+        "paths": [
+          "/acrn-config/vm[1]/lapic_passthrough"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "service_vm_vbdf_of_physical_device": {
+    "checks": [
+      10
+    ],
+    "errors": [
+      {
+        "message": "VM \"ACRN_Service_VM\" virtual UART controllers or IVSHMEM interfaces using BDF 00:02.0 conflict with native PCI device. Adjust the BDF of those devices to be unique.",
+        "paths": [
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[1]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "three_window_displays": {
+    "checks": [
+      28
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" support 2 virtual windows at most. \nRemove some of the virtual displays so that the total number does not exceed that limit.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "too_few_clos_ids": {
+    "checks": [
+      41
+    ],
+    "errors": [
+      {
+        "message": "The current CAT configuration requires 2 CLOS IDs, which exceeds the capacity of the platform which supports 1 at most.",
+        "paths": [
+          "/acrn-config/hv/CACHE_REGION"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "tpm2_and_p2sb": {
+    "checks": [
+      19
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" is assigned both a TPM2 (Trusted Platform Module) and P2SB (Primary-to-Sideband Bridge), which is not a supported configuration. Remove one of these choices.",
+        "paths": [
+          "/acrn-config/vm[2]/mmio_resources"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "two_pre_launched_rtvms": {
+    "checks": [
+      3,
+      7,
+      15,
+      17,
+      18
+    ],
+    "errors": [
+      {
+        "message": "ACRN supports at most one pre-launched RTVM. Multiple pre-launched VMs [POST_STD_VM1, POST_STD_VM2] are defined as RTVMs. Adjust the VM type of these VMs to Standard to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]/vm_type",
+          "/acrn-config/vm[4]/vm_type"
+        ],
+        "severity": "warning"
+      },
+      {
+        "message": "Because physical CPU 0 is assigned to a Real-time VM \"POST_STD_VM1\", it may not be shared with any other VM. Look for, and probably remove, duplicate affinity assignments to CPU 0 in these VM [POST_STD_VM1, POST_STD_VM2] settings.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity",
+          "/acrn-config/vm[4]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "CPU 0 can not be assigned to Real-time VM \"POST_STD_VM1\". Remove CPU 0 affinity setting for this VM.",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "Pre-launched RTVM(s) [POST_STD_VM1, POST_STD_VM2] and post-launched RTVMs POST_RT_VM1 may not coexist. Adjust the VM type of these VMs to Standard to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]/vm_type",
+          "/acrn-config/vm[3]/vm_type",
+          "/acrn-config/vm[4]/vm_type"
+        ],
+        "severity": "warning"
+      },
+      {
+        "message": "This pre-launched VM \"POST_STD_VM1\" (ID: 1) must have a VM ID value less than the service VM (ID: 0). Adjust the VM ID values to fix this.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "two_service_vms": {
+    "checks": [
+      14
+    ],
+    "errors": [
+      {
+        "message": "There may be at most one Service VM, but more than one was configured. Verify only one VM's VM type is set to SERVICE_VM. ",
+        "paths": [
+          "/acrn-config/vm[1]",
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "unchanged": {
+    "checks": [],
+    "errors": []
+  },
+  "vbdf_twice_in_one_vm": {
+    "checks": [
+      9
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" contains multiple virtual UART controllers or IVSHMEM interfaces using BDF 00:10.0. Adjust the BDF of those devices to be unique.",
+        "paths": [
+          "/acrn-config/hv/FEATURES/IVSHMEM/IVSHMEM_REGION/IVSHMEM_VMS/IVSHMEM_VM",
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vcat_without_rdt": {
+    "checks": [
+      36
+    ],
+    "errors": [
+      {
+        "message": "Hypervisor Virtual Cache Allocation Technology may be enabled only when hypervisor Code and Data Prioritization is disabled.",
+        "paths": [
+          "/acrn-config/hv/FEATURES/RDT/CDP_ENABLED"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vm_vcat_without_hv_vcat": {
+    "checks": [
+      38
+    ],
+    "errors": [
+      {
+        "message": "VM Virtual Cache Allocation Technology may be enabled only when hypervisor Virtual Cache Allocation Technology is enabled.",
+        "paths": [
+          "/acrn-config/hv/FEATURES/RDT/VCAT_ENABLED"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vm_without_pcpu": {
+    "checks": [
+      5
+    ],
+    "errors": [
+      {
+        "message": "Assign at least one physical CPU affinity (pCPU ID) for VM \"POST_STD_VM1\".",
+        "paths": [
+          "/acrn-config/vm[2]/cpu_affinity"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vsock_cid_twice": {
+    "checks": [
+      20
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" repeats a vsock CID assignment: 5, used in this VM or another VM. Make all vsock CID values unique.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vuart_connects_a_vm_to_itself": {
+    "checks": [
+      9,
+      29,
+      30
+    ],
+    "errors": [
+      {
+        "message": "The vUART configuration of VM \"POST_STD_VM1\" may not connect to itself.",
+        "paths": [
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[1]",
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[2]"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "VM \"POST_STD_VM1\" contains multiple virtual UART controllers or IVSHMEM interfaces using BDF 00:10.0. Adjust the BDF of those devices to be unique.",
+        "paths": [
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[1]",
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[2]"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "VM \"POST_STD_VM1\" may not duplicate use of port \"0x2F8.\"",
+        "paths": [
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[1]/io_port"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vuart_endpoint_without_vm": {
+    "checks": [
+      32
+    ],
+    "errors": [
+      {
+        "message": "VM name in \"vUART connection 1\" must be set ",
+        "paths": [
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[1]/vm_name"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vuart_on_the_console_port": {
+    "checks": [
+      31
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" may not duplicate use of console \"COM Port 1.\"",
+        "paths": [
+          "/acrn-config/vm[2]/console_vuart"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vuart_timer_on_lapic_pt_pcpu": {
+    "checks": [
+      8
+    ],
+    "errors": [
+      {
+        "message": "Physical CPU \"10\" hosting vUART timer is assigned to a lapic passthrough VM. The console may be laggy.",
+        "paths": [
+          "/acrn-config/hv/DEBUG_OPTIONS/VUART_TIMER_PCPU"
+        ],
+        "severity": "warning"
+      }
+    ]
+  },
+  "vuart_vbdf_out_of_range": {
+    "checks": [
+      13
+    ],
+    "errors": [
+      {
+        "message": "For post launched VM, the \"device\" value of a virtual BDF, which is used by POST_STD_VM1, shall not be '00', '01', '02' or '1f', i.e., the allowed values are between 03 and 1e, inclusive.",
+        "paths": [
+          "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "window_without_horizontal_offset_value": {
+    "checks": [
+      24
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\": horizontal offset (pixels) is required for \"window\" virtual displays.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "window_without_resolution": {
+    "checks": [
+      23
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\": window resolution is required for \"window\" virtual display.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "window_without_vertical_offset": {
+    "checks": [
+      22,
+      25
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\": every display's window resolution, horizontal offset and vertical offset are required.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      },
+      {
+        "message": "VM \"POST_STD_VM1\": vertical offset (pixels) is required for \"window\" virtual displays.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "window_without_vertical_offset_value": {
+    "checks": [
+      25
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\": vertical offset (pixels) is required for \"window\" virtual displays.",
+        "paths": [
+          "/acrn-config/vm[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  }
+}
