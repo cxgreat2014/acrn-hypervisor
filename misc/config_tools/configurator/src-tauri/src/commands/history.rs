@@ -125,6 +125,7 @@ mod tests {
 
     use super::*;
     use crate::config::UserConfig;
+    use crate::fsutil::display_path;
 
     static TEST_DIRECTORY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -292,12 +293,16 @@ mod tests {
         let folder = format!("{}{separator}", workspace.to_string_lossy());
         add_history_entry(&state, HistoryType::WorkingFolder, &folder).unwrap();
 
+        // The history keeps the canonical path as the user reads it.
         let config = state.config.lock().unwrap();
         assert_eq!(
             config.get_history(HistoryType::Scenario),
-            &[scenario.to_string_lossy().into_owned()]
+            &[display_path(&scenario)]
         );
-        assert_eq!(config.get_history(HistoryType::WorkingFolder), &[folder]);
+        assert_eq!(
+            config.get_history(HistoryType::WorkingFolder),
+            &[format!("{}{separator}", display_path(&workspace))]
+        );
         drop(config);
         fs::remove_dir_all(directory).unwrap();
     }

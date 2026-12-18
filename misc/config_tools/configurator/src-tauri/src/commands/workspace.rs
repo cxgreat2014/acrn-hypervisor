@@ -8,6 +8,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 use crate::config::HistoryType;
 use crate::error::{CommandError, CommandResult};
+use crate::fsutil::display_path;
 use crate::scopes::{is_root_path, paths_equal, resolve_workspace_path};
 use crate::state::AppState;
 
@@ -101,7 +102,7 @@ pub fn pick_workspace(app: AppHandle, state: State<'_, AppState>) -> CommandResu
     };
     let canonical = canonical_directory(&path)?;
     state.fs_scopes.lock()?.grant_workspace(canonical.clone());
-    Ok(Some(canonical.to_string_lossy().into_owned()))
+    Ok(Some(display_path(&canonical)))
 }
 
 /// Approve a typed or default working folder. The native confirmation dialog is
@@ -122,7 +123,7 @@ pub fn approve_workspace(
             .message(format!(
                 "Allow ACRN Configurator to read and write configuration files\n\
                  directly inside this folder?\n\n{}",
-                resolved.display()
+                display_path(&resolved)
             ))
             .title("Use This Folder")
             .buttons(MessageDialogButtons::OkCancelCustom(
@@ -152,7 +153,7 @@ pub fn approve_workspace(
     }
 
     let canonical = grant_approved_workspace(&state, &resolved)?;
-    Ok(canonical.to_string_lossy().into_owned())
+    Ok(display_path(&canonical))
 }
 
 /// Create and grant the folder the user approved in the confirmation dialog.
@@ -249,7 +250,7 @@ pub fn pick_import_file(
         ));
     }
     state.fs_scopes.lock()?.grant_file(canonical.clone());
-    Ok(Some(canonical.to_string_lossy().into_owned()))
+    Ok(Some(display_path(&canonical)))
 }
 
 /// Test hook used by the WebDriver suite. It is inert unless the application
@@ -299,7 +300,7 @@ pub fn e2e_grant_workspace(path: String, state: State<'_, AppState>) -> CommandR
     let canonical = fs::canonicalize(&resolved)?;
     state.fs_scopes.lock()?.grant_workspace(canonical.clone());
     remember_working_folder(&state, &canonical);
-    Ok(canonical.to_string_lossy().into_owned())
+    Ok(display_path(&canonical))
 }
 
 /// Test hook used by the WebDriver suite. It is inert unless the application
@@ -319,7 +320,7 @@ pub fn e2e_grant_file(path: String, state: State<'_, AppState>) -> CommandResult
         ));
     }
     state.fs_scopes.lock()?.grant_file(canonical.clone());
-    Ok(canonical.to_string_lossy().into_owned())
+    Ok(display_path(&canonical))
 }
 
 #[tauri::command]

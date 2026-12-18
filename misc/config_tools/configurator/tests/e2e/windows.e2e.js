@@ -616,6 +616,10 @@ describe('Configurator Windows WebView2 workflow', {skip: process.platform !== '
       timeout: 30000,
       message: 'the browsed new working folder to be selected',
     })
+    // The application resolves the folder; what it shows is the plain path.
+    const shownFolder = String(await driver.property(input, 'value'))
+    assert.ok(!shownFolder.startsWith('\\\\?\\'),
+      `A path shown to the user must not carry the \\\\?\\ prefix: ${shownFolder}`)
     await clickByTextWithin(driver, form, 'button', 'Use this Folder')
     await waitForBody(driver,
       text => text.includes('No board information has been imported yet.'), {

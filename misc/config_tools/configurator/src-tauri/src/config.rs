@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CommandError, CommandResult};
-use crate::fsutil::write_file;
+use crate::fsutil::{display_path, write_file};
 use crate::scopes::paths_equal;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
@@ -197,7 +197,7 @@ impl UserConfig {
     /// canonical path that approve_workspace records and the separator form
     /// the frontend records do not appear twice.
     pub fn add_history(&mut self, history_type: HistoryType, history_path: &Path) {
-        let mut path_string = history_path.to_string_lossy().into_owned();
+        let mut path_string = display_path(history_path);
         if let HistoryType::WorkingFolder = history_type {
             let base = trim_trailing_separators(&path_string);
             path_string = if base.ends_with(is_separator) {
@@ -212,7 +212,11 @@ impl UserConfig {
             HistoryType::Board => &mut self.config_data.history.board_file,
             HistoryType::Scenario => &mut self.config_data.history.scenario_file,
         };
-        history.retain(|entry| !paths_equal(Path::new(trim_trailing_separators(entry)), &key));
+        // An entry written before the prefix was removed names the same path.
+        history.retain(|entry| {
+            let entry = display_path(Path::new(trim_trailing_separators(entry)));
+            !paths_equal(Path::new(&entry), &key)
+        });
         history.insert(0, path_string);
     }
 
@@ -249,6 +253,24 @@ mod tests {
         ));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_working_folder_is_recorded_without_the_verbatim_prefix() {
+        let directory = fs::canonicalize(test_directory("history-prefix")).unwrap();
+        let prefixed = format!("{}\\", directory.to_string_lossy());
+        assert!(prefixed.starts_with(r"\\?\"));
+        let mut config = UserConfig::init(directory.join("config.json"));
+        // As recorded by a version that kept the prefix.
+        config.config_data.history.working_folder = vec![prefixed];
+
+        config.add_history(HistoryType::WorkingFolder, &directory);
+
+        let recorded = config.get_history(HistoryType::WorkingFolder);
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        assert!(!recorded[0].starts_with(r"\\?\"), "{recorded:?}");
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

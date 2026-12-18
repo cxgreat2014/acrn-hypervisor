@@ -47,6 +47,39 @@ fn replace_file(source: &Path, destination: &Path) -> CommandResult<()> {
     }
 }
 
+/// Remove the `\\?\` prefix that `fs::canonicalize` adds on Windows from a
+/// path on a drive, so that the path reads `C:\Users\...`.
+///
+/// The prefix stays on a path that is not on a drive (`\\?\UNC\...`) and on
+/// a path too long to be used without it.
+pub fn without_verbatim_prefix(text: &str) -> &str {
+    const PREFIX: &str = r"\\?\";
+    const MAX_PATH: usize = 260;
+    let Some(rest) = text.strip_prefix(PREFIX) else {
+        return text;
+    };
+    let bytes = rest.as_bytes();
+    let on_drive =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    if on_drive && rest.len() < MAX_PATH {
+        rest
+    } else {
+        text
+    }
+}
+
+/// The text of a canonical path as the user sees it and as the history keeps
+/// it. Every command canonicalizes the paths it receives again, so both
+/// spellings name the same file.
+pub fn display_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        without_verbatim_prefix(&text).to_string()
+    } else {
+        text.into_owned()
+    }
+}
+
 pub fn write_file(path: &Path, content: &str) -> CommandResult<()> {
     let file_name = path
         .file_name()
@@ -119,6 +152,41 @@ pub fn read_dir<P: AsRef<Path>>(path: P, recursive: bool) -> io::Result<Vec<DirE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_verbatim_prefix_is_removed_from_a_path_on_a_drive() {
+        assert_eq!(
+            without_verbatim_prefix(r"\\?\C:\Users\me\acrn-work\MyConfiguration"),
+            r"C:\Users\me\acrn-work\MyConfiguration"
+        );
+    }
+
+    #[test]
+    fn other_paths_keep_their_text() {
+        for path in [
+            r"C:\Users\me\acrn-work",
+            r"\\?\UNC\server\share\acrn-work",
+            r"\\server\share\acrn-work",
+            "/home/me/acrn-work",
+            r"\\?\C:",
+        ] {
+            assert_eq!(without_verbatim_prefix(path), path);
+        }
+        let long = format!(r"\\?\C:\{}", "a".repeat(260));
+        assert_eq!(without_verbatim_prefix(&long), long);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_canonical_windows_path_is_shown_without_the_prefix() {
+        let canonical = fs::canonicalize(std::env::temp_dir()).unwrap();
+        assert!(canonical.to_string_lossy().starts_with(r"\\?\"));
+
+        let shown = display_path(&canonical);
+
+        assert!(!shown.starts_with(r"\\?\"), "{shown}");
+        assert_eq!(fs::canonicalize(&shown).unwrap(), canonical);
+    }
 
     fn test_directory(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(
