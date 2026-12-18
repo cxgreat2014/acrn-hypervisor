@@ -368,7 +368,7 @@ The dispatcher has only these rules:
 4. Return the registered handler's result without serializing it again or
    catching implementation exceptions.
 
-Dynamic-enum sorting in `loadBoard.py` uses the `SORT_KEY_FUNCTIONS` allowlist
+Dynamic-enum sorting in `load_board.py` uses the `SORT_KEY_FUNCTIONS` allowlist
 instead of `eval`. Schemas enter Python through payloads, so Python modules do
 not import a JavaScript schema getter.
 

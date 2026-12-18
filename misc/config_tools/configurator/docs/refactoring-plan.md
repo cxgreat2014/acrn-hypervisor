@@ -452,7 +452,10 @@ in its table plus BLD-1), 36 are fixed on this branch and 4 are deferred
      except for the position of Bootstrap's licence comment.
 
    [Run 50116112371](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50116112371)
-   on `8ab6a10ab` passed every step of all three jobs.
+   on `8ab6a10ab` passed every step of all three jobs, and so did
+   [run 50120450264](https://github.com/cxgreat2014/acrn-hypervisor/actions/runs/50120450264)
+   on `8c8f98b14`. That commit was pushed to the upstream pull request
+   (`projectacrn/acrn-hypervisor` #8865) on 2026-12-17.
 3. **Real Windows verification (done).**
    - CI, GitHub Windows 11 runner (`windows-11-arm`, a clean VM): the MSI and
      NSIS installers built by the same run were downloaded, installed,

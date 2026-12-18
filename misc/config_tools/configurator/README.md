@@ -472,10 +472,11 @@ with:
 yarn build:e2e
 ```
 
-The Windows suite does not call those hooks, but it needs an e2e build too:
-only that build reads `ACRN_CONFIGURATOR_CONFIG_DIR`, which keeps the suite's
-history out of your profile. CI bundles the installers from the release
-binary first and then runs `yarn build:e2e`.
+The Windows suite needs an e2e build too. Only that build reads
+`ACRN_CONFIGURATOR_CONFIG_DIR`, which keeps the suite's history out of your
+profile, and the Board import test answers the native dialogs through
+`e2e_set_dialog_response`. CI bundles the installers from the release binary
+first and then runs `yarn build:e2e`.
 
 Then run the suites from `misc/config_tools/configurator`:
 
@@ -496,9 +497,8 @@ finishes; see
   in `dist/` (`yarn build:web`), `tauri-driver`, and `WebKitWebDriver` from
   `webkit2gtk-driver`;
 - Windows 10/11 x64: the WebView2 Evergreen Runtime, the native binary from
-  `yarn build:e2e` (for its config-directory override; the Windows suite does
-  not use the test-only IPC hooks), the web build in `dist/`, `tauri-driver`,
-  and an
+  `yarn build:e2e` (for its config-directory override and the scripted
+  native dialogs), the web build in `dist/`, `tauri-driver`, and an
   `msedgedriver.exe` whose version matches the installed WebView2 runtime;
 - `tauri-driver` installed with Cargo on both platforms.
 
@@ -543,7 +543,8 @@ window was evaluated and is not supported. The design, the evaluated
 alternatives (bare Xvfb, matchbox, Xvnc, Weston, Broadway) and the
 measurements are in
 [`scripts/README.md`](scripts/README.md#display-environment). On the
-measurement host the private displays passed the full suites (93 tests) in
+measurement host the private displays passed the full suites (93 tests at the
+time; 98 now) in
 217-225 s, against about 265 s on the WSLg desktop.
 
 ### Parallelism and timeouts
@@ -727,9 +728,17 @@ suites, builds on Ubuntu 22.04 and Windows 2022, and uploads these artifacts for
 - `configurator-linux`: Debian, RPM, and AppImage packages;
 - `configurator-windows`: MSI and NSIS installers.
 
-The Windows job also runs the WebView2 E2E suite (`tests/e2e/windows.e2e.js`)
-against the release executable, then silently installs, launches, and
-uninstalls both the MSI and the NSIS installer. The Linux job runs no E2E
+The Windows job bundles the installers from the release executable, rebuilds
+it with `yarn build:e2e`, and runs the WebView2 E2E suite
+(`tests/e2e/windows.e2e.js`) against that build. It then silently installs,
+launches, and uninstalls both the MSI and the NSIS installer. A third job,
+"Windows 11 installer check", downloads the `configurator-windows` artifact of
+the same run on the GitHub Windows 11 runner (`windows-11-arm`, where the x64
+application runs under emulation) and installs, launches, and uninstalls both
+installers again; it publishes the host's Windows edition and each window
+title as notice annotations. A failed E2E test is printed as an error
+annotation, which can be read without signing in, unlike the job log. The
+Linux job runs no E2E
 suite; run the Linux native and browser suites locally with `yarn test:e2e`
 (they need no desktop session, see [Display environment](#display-environment)).
 Each CI runner starts from a fresh checkout, so the Linux job also exercises

@@ -128,7 +128,7 @@ a WebDriver screenshot:
 | GTK Broadway | negative viewport size | not run | `element not interactable` | broken | not usable |
 
 Full `yarn test:e2e` runs on the same host (two native shards plus the browser
-suite, 93 tests, no retries in any run):
+suite, 93 tests at the time, no retries in any run):
 
 | Display | Result | Runner wall time | Click fallbacks |
 | --- | --- | --- | --- |
@@ -258,7 +258,21 @@ and the completeness check uses the retry's manifest and results.
 `e2e-run.cjs` (`test:e2e:serial`, `test:e2e:windows`) applies the same rule
 per suite file, reading the failed tests from the TAP output: each file runs
 in its own `node --test` process, in order, and only a file whose failures
-are all lost sessions is run again.
+are all lost sessions is run again. It passes `--test-reporter=tap` unless
+the caller chose a reporter, because Node 24 prints the spec reporter even
+when its output is piped.
+
+When a `before()` or `after()` hook of a suite fails, node:test reports the
+hook's error on the suite and marks its tests as cancelled. The cancelled
+tests say nothing about the cause, so the hook's own error decides: a lost
+session is retried, anything else is a real failure that names the suite.
+The JSON reporter records only the cancelled tests, so `e2e-parallel.cjs`
+falls back to the output in that case, as it does for a worker that died.
+
+Under GitHub Actions `e2e-run.cjs` also prints each failed test, or the hook
+that failed, as an `::error` annotation (at most 10, each cut to 4000
+characters), or the last 40 lines of output when no test was reported.
+Annotations are public; the job log needs a GitHub login.
 
 **Summary.** At the end the runner prints, and writes to
 `test-results/e2e/parallel/summary.json`, the display mode, the
