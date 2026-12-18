@@ -114,9 +114,10 @@ Parameters**:
 To use vCAT for the VM, you must also set the following parameters in the VM's
 **Advanced Parameters**:
 
-* **Maximum virtual CLOS**: Select the maximum number of virtual CLOS masks.
-  This parameter defines the number of cache chunks that you will see in the
-  hypervisor parameters.
+* **Maximum virtual CLOS**: Enter the number of virtual CLOS IDs that the VM
+  gets, at least 1. The guest OS can divide the cache of the VM into up to this
+  many groups. Each virtual CLOS uses one CLOS ID of the board, and no other VM
+  shares it.
 
 * Select **VM Virtual Cache Allocation Tech**.
 
@@ -174,6 +175,10 @@ two standard vCPUs (VM0 vCPU 2 and 6).
 .. note::
 
    The Service VM is automatically assigned to all CPUs, so it appears in the standard category in all cache tables. 
+
+A VM that uses vCAT appears once, in the Virtual CAT category, instead of once
+per vCPU. Its row selects the cache chunks of the whole VM. The guest OS divides
+these chunks among its vCPUs at runtime.
 
 The table's rows show the number of available cache chunks. You can see the
 size of each cache chunk in the note below the table. In the above example, 20
