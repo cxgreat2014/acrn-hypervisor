@@ -88,9 +88,9 @@ If you delete a required value, you'll see an error message in red text:
 
 More complex checks, including those that look for conflicting settings, are
 done when you initially open a saved (or newly created) scenario, or when you
-use the "Save Scenario" button. If problems are detected, the response window
-from the save action will indicate that problems were found.  The Hypervisor or
-VM tabs will then display an error icon leading you to the configuration option
+use the **Save Scenario and Launch Scripts** button. If problems are detected,
+the response window from the save action will indicate that problems were
+found.  The Hypervisor or VM tabs will then display an error icon leading you to the configuration option
 panels where you can resolve the errors. For example, both the Hypervisor and
 VM1 tabs indicate an option setting problem:
 
@@ -108,7 +108,7 @@ issues are with that VM's configuration options:
 
 In both cases, you can scroll down to see the specific problem (on either the
 basic or advanced parameters tab) and fix the issues.
-When all issues are resolved, click the "Save Scenario" button to
+When all issues are resolved, click **Save Scenario and Launch Scripts** to
 validate the changes and save the settings.  If all issues were resolved, the
 save scenario response window will indicate that no issues were found, and all
 the error indicators will be cleared.
@@ -164,10 +164,15 @@ scripts. If it finds any, it will delete them.
       :align: center
       :class: drop-shadow
 
-#. If the folder contains configuration files, the tool displays a message about
-   deleting the files. Click **OK** to delete the files.
+#. Click **Use this Folder**.
 
-#. Click **Use This Folder**.
+#. If you typed the folder name or kept the displayed one, a dialog asks whether
+   the tool may read and write configuration files directly inside this folder.
+   Click **Use This Folder** to allow it. The tool does not ask about a folder
+   that you chose with **Browse for folder**.
+
+#. If the folder contains any files, the tool displays a warning about deleting
+   the previous configuration files. Click **OK** to delete them and continue.
 
 Use an Existing Configuration
 =============================
@@ -316,7 +321,7 @@ You can create a scenario by specifying an initial number of VMs.
 #. Click **Ok**.
 
 The tool displays the name of the scenario configuration file, but it doesn't
-save it to the working folder until you click **Save Scenario And Launch
+save it to the working folder until you click **Save Scenario and Launch
 Scripts** in the third panel.
 
 Import a Scenario Configuration File
@@ -343,7 +348,7 @@ the configuration where you left off.
 #. Click **Import Scenario**.
 
 The tool displays the name of the scenario configuration file, but it doesn't
-save it to the working folder until you click **Save Scenario And Launch
+save it to the working folder until you click **Save Scenario and Launch
 Scripts** in the third panel.
 
 Configure Settings for Scenario and Launch Scripts
@@ -409,7 +414,7 @@ Delete a VM
 Save and Check for Errors
 =========================
 
-#. To save your configuration, click **Save Scenario And Launch Scripts** at the
+#. To save your configuration, click **Save Scenario and Launch Scripts** at the
    top of the panel.
 
    .. image:: images/configurator-save.png
