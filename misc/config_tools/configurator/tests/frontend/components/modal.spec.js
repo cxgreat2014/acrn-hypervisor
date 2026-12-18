@@ -26,6 +26,20 @@ describe('Scenario save result', () => {
         expect(wrapper.props('showModal')).toBe(true)
     })
 
+    it.each([
+        ['the warning icon for a failed save whose text does not say so', true,
+            'Scenario xml saved\nPlease check your configuration', 'Config_save_warningfail'],
+        ['the success icon for a save into a folder named "failed"', false,
+            'All files successfully saved to your working folder /work/failed/', 'Config_save_success']
+    ])('shows %s', (_label, failed, totalMsg, icon) => {
+        const wrapper = mount(SaveScenario, {
+            props: {showModal: true, totalMsg, failed},
+            global: {stubs: {'b-modal': BModalStub}}
+        })
+
+        expect(wrapper.find('img').attributes('src')).toContain(icon)
+    })
+
     it('renders validation messages as text instead of injected HTML', () => {
         const message = 'Multiple VMs have the same name: <img src=x onerror=alert(1)>'
         const wrapper = mount(SaveScenario, {

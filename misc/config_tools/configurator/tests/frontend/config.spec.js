@@ -4,6 +4,7 @@ import {setupTestServices} from './helpers/services'
 import {assignVmIds, pruneStaleLaunchScripts} from '../../src/domain/artifacts/pipeline'
 import {useScenarioStore} from '../../src/stores/scenario'
 import {useValidationStore} from '../../src/stores/validation'
+import {PlatformError} from '../../src/platform/types'
 
 
 vi.mock('../../src/domain/scenario', async importOriginal => {
@@ -323,6 +324,63 @@ describe('scenario saving', () => {
         expect(writeFile).not.toHaveBeenCalled()
         expect(context.showTotalMessageFlag).toBe(true)
         expect(context.saving).toBe(false)
+    })
+
+    describe('the save result message', () => {
+        const report = (overrides) => ({
+            success: false,
+            needSaveLaunchScript: false,
+            steps: ['writeScenario', 'validate', 'configSummary']
+                .map(id => ({id, status: 'ok'}))
+                .concat([{id: 'pruneStaleScripts', status: 'failed'}]),
+            ...overrides
+        })
+        const format = value => Config.methods.formatSaveReport.call({WorkingFolder: '/work/'}, value)
+
+        it('says that a save failed when only the removal of old launch scripts failed', () => {
+            const message = format(report({error: new Error('Access is denied')}))
+
+            expect(message).toContain('Removal of launch scripts that are no longer used failed')
+            expect(message).toContain('Access is denied')
+        })
+
+        it('shows the message of an error reported by the platform', () => {
+            const message = format(report({
+                error: new PlatformError('io', 'The file is used by another process')
+            }))
+
+            expect(message).toContain('The file is used by another process')
+        })
+    })
+
+    it.each([
+        ['failed', false, true],
+        ['successful', true, false]
+    ])('marks a %s save for the result dialog', async (_label, success, failed) => {
+        const context = {
+            saving: false,
+            showTotalMessageFlag: false,
+            saveFailed: !failed,
+            totalMsg: '',
+            scenario: {hv: {}, vm: [{'@id': 0, name: 'VM0', load_order: 'SERVICE_VM'}]},
+            WorkingFolder: '/work/',
+            scenarioStore: {save: vi.fn(async () => ({success}))},
+            formatSaveReport: () => 'message',
+            showSaveError: Config.methods.showSaveError,
+            confirmVmName: () => ''
+        }
+
+        await Config.methods.saveScenario.call(context)
+
+        expect(context.saveFailed).toBe(failed)
+    })
+
+    it('marks a save that could not start as failed', () => {
+        const context = {saveFailed: false}
+
+        Config.methods.showSaveError.call(context, 'Please add at least one VM')
+
+        expect(context.saveFailed).toBe(true)
     })
 
     it('saves the Scenario but skips generated artifacts for duplicate VM names', async () => {

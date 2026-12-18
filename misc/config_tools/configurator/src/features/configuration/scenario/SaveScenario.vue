@@ -10,7 +10,7 @@
     @ok="overWrite"
   >
     <div class="picture">
-      <img v-if="isCheckPass(totalMsg)" src="/src-tauri/icons/Config_save_warningfail.png" />
+      <img v-if="failed" src="/src-tauri/icons/Config_save_warningfail.png" />
       <img v-else src="/src-tauri/icons/Config_save_success.png" />
     </div>
     <div class="description">
@@ -25,6 +25,12 @@ export default {
   props: {
     totalMsg: {
       type: String,
+    },
+    // The result of the save. The text is not searched for it: a failure may
+    // not contain the word "failed", and a folder name may.
+    failed: {
+      type: Boolean,
+      default: false,
     },
     showModal: {
       type: Boolean,
@@ -45,10 +51,6 @@ export default {
   methods: {
     overWrite() {
       this.$emit('update:showModal', false)
-    },
-    isCheckPass(value) {
-      var regexp = new RegExp('failed')
-      return value != null && regexp.test(value)
     },
   },
 }

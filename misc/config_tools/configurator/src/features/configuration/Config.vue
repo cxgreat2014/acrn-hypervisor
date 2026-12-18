@@ -53,7 +53,11 @@
     </b-accordion-item>
     <Banner>
       <div style="position: relative">
-        <SaveScenario v-model:show-modal="showTotalMessageFlag" :total-msg="totalMsg" />
+        <SaveScenario
+          v-model:show-modal="showTotalMessageFlag"
+          :total-msg="totalMsg"
+          :failed="saveFailed"
+        />
         <button
           type="button"
           :disabled="!scenarioHaveData || saving"
@@ -173,6 +177,7 @@ export default {
       CurrentBoardProd: '',
       showFlag: false,
       totalMsg: '',
+      saveFailed: false,
       showTotalMessageFlag: false,
       saving: false,
     }
@@ -316,6 +321,7 @@ export default {
     },
     showSaveError(message) {
       this.totalMsg = `Scenario xml save failed\n\n${message}\n\nPlease check your configuration`
+      this.saveFailed = true
       this.showTotalMessageFlag = true
       return this.totalMsg
     },
@@ -371,10 +377,13 @@ export default {
       for (let i = stepDone; i < totalMsgLength; i++) {
         outmsg += errmsg[i]
       }
-      const detail =
-        report.error instanceof Error && report.error.message !== 'validation failed'
-          ? `\n${report.error.message}\n`
-          : ''
+      if (!report.needSaveLaunchScript && status('pruneStaleScripts') === 'failed') {
+        // This step has no line of its own above.
+        outmsg += 'Removal of launch scripts that are no longer used failed\n'
+      }
+      // Errors of the platform layer carry a message without being an Error.
+      const reason = typeof report.error?.message === 'string' ? report.error.message : ''
+      const detail = reason && reason !== 'validation failed' ? `\n${reason}\n` : ''
       return `${outmsg}${detail} \n Please check your configuration`
     },
     async saveScenario() {
@@ -396,8 +405,10 @@ export default {
       this.saving = true
       this.showTotalMessageFlag = false
       try {
+        this.saveFailed = true
         const report = await this.scenarioStore.save(this.WorkingFolder, vmNameError)
         this.totalMsg = this.formatSaveReport(report)
+        this.saveFailed = !report.success
       } finally {
         this.saving = false
         this.showTotalMessageFlag = true
