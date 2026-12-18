@@ -113,7 +113,7 @@
           :key="fullScreen_display_index"
         >
           <div style="float: left; text-indent: 2em">
-            <b>Display {{ index + 1 }}</b>
+            <b>Display {{ fullScreen_display_index + 1 }}</b>
           </div>
           <div class="ToolSet" style="float: right">
             <div @click="removeDisplay(virtio_gpu.displays.display, fullScreen_display_index)">

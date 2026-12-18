@@ -282,6 +282,20 @@ describe('virtio GPU widget', () => {
     expect(rootFormData.field[0].displays.display).toHaveLength(1)
   })
 
+  it('numbers each full-screen display', async () => {
+    const { wrapper } = mountField(GPU, windowGpu())
+    await wrapper.findAll('select')[0].setValue('Full screen')
+    await flushPromises()
+    await wrapper.findAll('.virtio_gpu_demo .ToolSet[style] > div')[1].trigger('click')
+    await flushPromises()
+
+    const labels = wrapper
+      .findAll('b')
+      .map((label) => label.text())
+      .filter((text) => text.startsWith('Display'))
+    expect(labels).toEqual(['Display 1', 'Display 2'])
+  })
+
   it('removes the GPU and adds one back', async () => {
     const { wrapper, rootFormData } = mountField(GPU, windowGpu())
     await wrapper.find('.virtio_gpu > .ToolSet > div > *').trigger('click')
