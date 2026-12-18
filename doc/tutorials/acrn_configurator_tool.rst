@@ -531,9 +531,7 @@ how to build the Debian package from source code.
    rerun of ``make configurator`` fetches only what is still missing. The
    ``Network access during the build`` section of
    ``misc/config_tools/configurator/README.md`` describes proxies, pre-seeding
-   the assets, and the download settings. A build from a fresh checkout with
-   empty caches was verified on Linux; the Windows installers were not verified
-   on a local Windows host for this documentation update.
+   the assets, and the download settings.
 
    For frontend development checks, run these commands from
    ``misc/config_tools/configurator`` after installing its dependencies:

@@ -199,20 +199,6 @@ from a public package index. Python operations are imported from
 `src/main.js` imports `generated/scenario.json` directly; no schema copy under
 `build/assets/` is required.
 
-A fresh checkout was built on 2026-11-23 by following these steps exactly (new
-virtual environment, empty pip, Yarn, Cargo and `XDG_CACHE_HOME` caches, WSL
-Ubuntu 24.04, on a host where Node.js, Yarn and Rust were already installed).
-Every command worked as written, and `make configurator`, which then still
-built the `.deb`, `.rpm` and AppImage, produced all three plus both private
-wheels; the generated schema files were identical to those of an existing
-development tree. It took three `make configurator` runs, though: the first
-two stopped while the AppImage bundler downloaded its runtime from GitHub, not
-on a source error. From clone to finished packages it took about 42 minutes on
-that network, of which `yarn install` took about 13 minutes and the successful
-`make` run about 18 minutes, mostly AppImage tool downloads. `make
-configurator` now builds only the `.deb` and needs no AppImage tools. See
-[Network access during the build](#network-access-during-the-build).
-
 ## Build and run
 
 ### Build a Debian package on Linux
@@ -515,9 +501,7 @@ On Windows, install the WebView2 Evergreen Runtime and the Edge WebDriver
 build matching it, then set `MSEDGEDRIVER` to the absolute path of
 `msedgedriver.exe`. `tauri-driver` treats an explicit `--native-driver` value
 as a path relative to its working directory instead of searching `PATH`, so
-the Windows suite passes `MSEDGEDRIVER` through only when it is set. The suite
-last passed 7/7 tests (about 14 seconds) on Windows 11 on 2026-12-17, against
-an e2e build, with Node 24 and WebView2 159.
+the Windows suite passes `MSEDGEDRIVER` through only when it is set.
 
 ### Display environment
 
@@ -544,10 +528,7 @@ only). The Windows suite always runs on the desktop; hiding the WebView2
 window was evaluated and is not supported. The design, the evaluated
 alternatives (bare Xvfb, matchbox, Xvnc, Weston, Broadway) and the
 measurements are in
-[`scripts/README.md`](scripts/README.md#display-environment). On the
-measurement host the private displays passed the full suites (93 tests at the
-time; 98 now) in
-217-225 s, against about 265 s on the WSLg desktop.
+[`scripts/README.md`](scripts/README.md#display-environment).
 
 ### Parallelism and timeouts
 
