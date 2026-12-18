@@ -57,13 +57,22 @@ function sameDocumentValue(a: any, b: any): boolean {
   return false
 }
 
+/**
+ * VueForm goes on editing the object it emitted. The document keeps its own
+ * copy, so that the next emission is compared with the previous state and
+ * not with itself.
+ */
+function ownCopy(data: ScenarioDoc): ScenarioDoc {
+  return JSON.parse(JSON.stringify(data))
+}
+
 /** Placeholder id for a VM that `addVm` is about to create. */
 export const NEW_VM_ID: VmId = -2
 
 export const WORKSPACE_CHANGED_MESSAGE =
   'The workspace changed while the Scenario was being saved. Nothing was written.'
 
-/** Quiet period after an edit before a discarded validation is repeated. */
+/** Quiet period after an edit before the Scenario is validated again. */
 export const REVALIDATION_DELAY_MS = 300
 
 // The pending revalidation is a timer handle, not document state, so it is
@@ -169,6 +178,8 @@ export const useScenarioStore = defineStore('scenario', {
         this.userEditRevision++
       }
       this.revision++
+      // The errors on screen describe the document before this edit.
+      this.scheduleRevalidation()
     },
     correctCatSwitches(): void {
       if (!this.doc?.hv) {
@@ -378,7 +389,7 @@ export const useScenarioStore = defineStore('scenario', {
         if (sameDocumentValue(this.doc.hv, data)) {
           return
         }
-        this.doc.hv = data
+        this.doc.hv = ownCopy(data)
         syncVmReferences(this.doc)
       } else {
         const index = this.doc.vm.findIndex((vm: ScenarioDoc) => vm['@id'] === vmId)
@@ -391,7 +402,7 @@ export const useScenarioStore = defineStore('scenario', {
         }
         // The form schema does not know about the runtime uid, so keep
         // the existing identity when the form returns a fresh object.
-        const updated: ScenarioDoc = { ...data, uid: existing.uid }
+        const updated: ScenarioDoc = { ...ownCopy(data), uid: existing.uid }
         // VueForm emits its initial state after populateDefaults and
         // after every form refresh. Such a no-op must not count as a
         // user edit or mark the next save stale.
@@ -527,6 +538,7 @@ export const useScenarioStore = defineStore('scenario', {
       this.dirty = true
       this.userEditRevision++
       this.revision++
+      this.scheduleRevalidation()
       return removed.map((vm: ScenarioDoc) => vm.name)
     },
     async validateCurrent() {
@@ -548,9 +560,10 @@ export const useScenarioStore = defineStore('scenario', {
       })
     },
     /**
-     * Validate the current document once edits pause. Used when a running
-     * validation was dropped because the document changed under it; the
-     * errors on screen would otherwise stay those of an older state.
+     * Validate the current document once edits pause. Used after every
+     * edit, and when a running validation was dropped because the document
+     * changed under it; the errors on screen would otherwise stay those of
+     * an older state.
      */
     scheduleRevalidation(): void {
       cancelRevalidation()
@@ -570,6 +583,9 @@ export const useScenarioStore = defineStore('scenario', {
       if (!this.doc || !this.board) {
         throw new Error('No board or scenario has been loaded')
       }
+      // The save validates the document it writes, so a validation still
+      // waiting for edits to pause would only delay it.
+      cancelRevalidation()
       const revision = ++this.revision
       const userEditRevision = this.userEditRevision
       const editsDuringSave = this.editsDuringSave

@@ -233,3 +233,137 @@ describe('validation of the current Scenario', () => {
         warn.mockRestore()
     })
 })
+
+describe('validation after an edit', () => {
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    const noErrors = (): ValidationErrors => ({syntactic_errors: [], semantic_errors: []})
+    const consoleError = (): ValidationErrors => ({
+        syntactic_errors: [],
+        semantic_errors: [{
+            source: 'semantic',
+            message: 'Select a hypervisor serial console port',
+            paths: ['/acrn-config/hv/DEBUG_OPTIONS/BUILD_TYPE']
+        }]
+    })
+
+    function loaded() {
+        const {engine} = setupTestServices()
+        const scenarioStore = useScenarioStore()
+        scenarioStore.board = {name: 'b', content: '<board/>', CAT_INFO: []}
+        scenarioStore.load({
+            hv: {DEBUG_OPTIONS: {BUILD_TYPE: 'debug', SERIAL_CONSOLE: 'None'}},
+            vm: [{'@id': 0, name: 'VM0'}]
+        })
+        return {engine, scenarioStore, validation: useValidationStore()}
+    }
+
+    it('drops an error once the edit that fixes it has been validated', async () => {
+        vi.useFakeTimers()
+        const {engine, scenarioStore, validation} = loaded()
+        engine.validate = vi.fn(() => consoleError())
+        await scenarioStore.validateCurrent()
+        expect(validation.errors).not.toEqual({})
+
+        engine.validate = vi.fn(() => noErrors())
+        scenarioStore.updateActiveForm(-1, {
+            DEBUG_OPTIONS: {BUILD_TYPE: 'debug', SERIAL_CONSOLE: '/dev/ttyS0'}
+        })
+        expect(engine.validate).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS)
+
+        expect(engine.validate).toHaveBeenCalledOnce()
+        expect(vi.mocked(engine.validate).mock.calls[0][0].scenarioXml)
+            .toContain('<SERIAL_CONSOLE>/dev/ttyS0</SERIAL_CONSOLE>')
+        expect(validation.errors).toEqual({})
+    })
+
+    // VueForm keeps editing the object it emitted. The store must not adopt
+    // that object, or the next edit is compared with itself and is lost.
+    it('records a Hypervisor edit made on the object the form emitted before', async () => {
+        vi.useFakeTimers()
+        const {engine, scenarioStore, validation} = loaded()
+        const form = {DEBUG_OPTIONS: {BUILD_TYPE: 'debug', SERIAL_CONSOLE: 'None'}, FEATURES: {}}
+        scenarioStore.updateActiveForm(-1, form)
+        engine.validate = vi.fn(() => consoleError())
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS)
+        expect(validation.errors).not.toEqual({})
+        const edits = scenarioStore.userEditRevision
+
+        engine.validate = vi.fn(() => noErrors())
+        form.DEBUG_OPTIONS.SERIAL_CONSOLE = '/dev/ttyS0'
+        scenarioStore.updateActiveForm(-1, form)
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS)
+
+        expect(scenarioStore.userEditRevision).toBe(edits + 1)
+        expect(scenarioStore.doc.hv.DEBUG_OPTIONS.SERIAL_CONSOLE).toBe('/dev/ttyS0')
+        expect(engine.validate).toHaveBeenCalledOnce()
+        expect(validation.errors).toEqual({})
+    })
+
+    it('records a VM edit made on the object the form emitted before', async () => {
+        vi.useFakeTimers()
+        const {engine, scenarioStore} = loaded()
+        engine.validate = vi.fn(() => noErrors())
+        const form = {'@id': 0, name: 'VM0', memory: {size: 1024}}
+        scenarioStore.updateActiveForm(0, form)
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS)
+        const edits = scenarioStore.userEditRevision
+        vi.mocked(engine.validate).mockClear()
+
+        form.memory.size = 2048
+        scenarioStore.updateActiveForm(0, form)
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS)
+
+        expect(scenarioStore.userEditRevision).toBe(edits + 1)
+        expect(scenarioStore.doc.vm[0].memory.size).toBe(2048)
+        expect(engine.validate).toHaveBeenCalledOnce()
+    })
+
+    it('validates once after several quick edits', async () => {
+        vi.useFakeTimers()
+        const {engine, scenarioStore} = loaded()
+        engine.validate = vi.fn(() => noErrors())
+
+        for (const level of ['1', '2', '3']) {
+            scenarioStore.updateActiveForm(-1, {DEBUG_OPTIONS: {MEM_LOGLEVEL: level}})
+            await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS / 2)
+        }
+        expect(engine.validate).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS)
+
+        expect(engine.validate).toHaveBeenCalledOnce()
+        expect(vi.mocked(engine.validate).mock.calls[0][0].scenarioXml)
+            .toContain('<MEM_LOGLEVEL>3</MEM_LOGLEVEL>')
+    })
+
+    it('validates again after a VM is removed', async () => {
+        vi.useFakeTimers()
+        const {engine, scenarioStore} = loaded()
+        engine.validate = vi.fn(() => noErrors())
+
+        scenarioStore.removeVm(0)
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS)
+
+        expect(engine.validate).toHaveBeenCalledOnce()
+    })
+
+    it('leaves the validation to a save that starts before the delay ends', async () => {
+        vi.useFakeTimers()
+        const {engine, scenarioStore} = loaded()
+        engine.populateDefaults = vi.fn(() => ({
+            xml: '<acrn-config/>',
+            json: {hv: {}, vm: [{'@id': 0, name: 'VM0'}]}
+        }))
+        engine.validate = vi.fn(() => noErrors())
+
+        scenarioStore.updateActiveForm(-1, {DEBUG_OPTIONS: {MEM_LOGLEVEL: '1'}})
+        await scenarioStore.save('/work/').catch(() => {})
+        const duringSave = vi.mocked(engine.validate).mock.calls.length
+        await vi.advanceTimersByTimeAsync(REVALIDATION_DELAY_MS * 2)
+
+        expect(vi.mocked(engine.validate).mock.calls.length).toBe(duringSave)
+    })
+})

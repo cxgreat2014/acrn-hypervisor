@@ -3785,6 +3785,39 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
         }
     })
 
+    test('clears a validation error once the edit that fixes it is made', async () => {
+        const message = 'Select a hypervisor serial console port'
+        const fixture = bundledFixtures.find(item =>
+            item.board === 'adl-asrock' && item.scenario === 'shared')
+        await stageFixture(temporaryRoot, historyDirectory, fixture, text => {
+            assert.ok(text.includes('<SERIAL_CONSOLE>/dev/ttyS1</SERIAL_CONSOLE>'))
+            return text.replace('<SERIAL_CONSOLE>/dev/ttyS1</SERIAL_CONSOLE>',
+                '<SERIAL_CONSOLE>None</SERIAL_CONSOLE>')
+        })
+        await backToWelcome(driver)
+        await openWorkingFolderWithSchema(driver)
+        try {
+            await selectVMTab(driver, 'Hypervisor')
+            await waitUntil(async () => (await driver.bodyText()).includes(message), {
+                message: 'the serial console error of the loaded Scenario'
+            })
+            await selectNaiveOption(driver, 'Serial console port', '/dev/ttyS1')
+            await waitUntil(async () =>
+                (await currentScenarioData(driver)).hv.DEBUG_OPTIONS.SERIAL_CONSOLE === '/dev/ttyS1', {
+                message: 'the selected serial console port in the Scenario'
+            })
+            // No save: the edit alone must refresh the errors on screen.
+            await waitUntil(async () => !(await driver.bodyText()).includes(message), {
+                timeout: 30000,
+                message: 'the serial console error to disappear after the edit'
+            })
+        } catch (error) {
+            preserveTemporaryRoot = true
+            await driver.screenshot(path.join(artifacts, 'revalidate-after-edit.png')).catch(() => {})
+            throw error
+        }
+    })
+
     test('edits IVSHMEM fields and both legacy vUART endpoints', async () => {
         const fixture = bundledFixtures.find(item =>
             item.board === 'whl-ipc-i5' && item.scenario === 'hybrid_rt_launch_1user_vm_waag')
