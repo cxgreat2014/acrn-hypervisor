@@ -35,6 +35,7 @@ import time
 from pathlib import Path, PurePosixPath
 
 import requests
+import urllib3
 from tqdm.auto import tqdm
 
 
@@ -464,7 +465,9 @@ def download(download_from, download_to, expected_sha256):
                     f'expected {expected_sha256}, got {actual_sha256}')
             os.replace(temporary_path, download_to)
             return
-        except (requests.RequestException, OSError):
+        # The body is read from the urllib3 stream, which reports a dropped
+        # connection or a read timeout with its own exceptions.
+        except (requests.RequestException, urllib3.exceptions.HTTPError, OSError):
             if temporary_path is not None and os.path.isfile(temporary_path):
                 os.remove(temporary_path)
             if attempt + 1 == attempts:

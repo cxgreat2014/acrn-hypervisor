@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import requests
+import urllib3
 
 
 MANAGER_PATH = Path(__file__).resolve().parents[2] / 'scripts' / 'third_party_manager.py'
@@ -152,6 +153,31 @@ class ManagerDownloadTests(ManagerTestCase):
 
         self.assertEqual(request.call_count, 2)
         self.assertEqual(self.destination.read_bytes(), WHEEL_CONTENT)
+
+    def test_download_that_breaks_while_the_body_is_read_is_retried(self):
+        # The body is read from the urllib3 stream, which reports a dropped
+        # connection or a read timeout with its own exceptions.
+        class DroppedStream:
+            def read(self, size=-1):
+                raise urllib3.exceptions.ProtocolError(
+                    'Connection broken: IncompleteRead(10 bytes read, 990 more expected)')
+
+        steps = [{
+            'type': 'download',
+            'from': 'https://example.invalid/library.whl',
+            'to': 'library.whl',
+            'sha256': WHEEL_SHA256,
+        }]
+        with mock.patch.object(
+                manager.requests, 'get',
+                side_effect=[FakeResponse(raw=DroppedStream()),
+                             FakeResponse(body=WHEEL_CONTENT)]) as request, \
+                mock.patch.object(manager.time, 'sleep'):
+            self.install_library(steps, check='library.whl')
+
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(self.destination.read_bytes(), WHEEL_CONTENT)
+        self.assertEqual(os.listdir(self.destination_root), ['library.whl'])
 
     def test_http_error_preserves_existing_library(self):
         self.destination_root.mkdir(parents=True)
