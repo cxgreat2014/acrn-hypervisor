@@ -35,6 +35,9 @@ def alloc_clos_index(board_etree, scenario_etree, allocation_etree, mask_list):
     for vm_node in vm_node_list:
         vm_name = get_node("./name/text()", vm_node)
         vcpu_list = scenario_etree.xpath(f"//POLICY[VM = '{vm_name}']/VCPU/text()")
+        if vcpu_list and rdt.vm_vcat_enable(scenario_etree, vm_name):
+            # One CLOS ID for each virtual CLOS ID; see rdt.get_policy_list.
+            vcpu_list = range(rdt.vcat_clos_number(scenario_etree, vm_name))
         index_list = []
         for vcpu in sorted([int(x) for x in set(vcpu_list)]):
             if rdt.cdp_enable(scenario_etree):

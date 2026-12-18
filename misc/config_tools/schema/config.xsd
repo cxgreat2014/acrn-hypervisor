@@ -461,7 +461,7 @@ These settings can only be changed at build time.</xs:documentation>
     </xs:element>
     <xs:element name="virtual_cat_number" default="0" minOccurs="0">
       <xs:annotation acrn:title="Maximum virtual CLOS" acrn:applicable-vms="pre-launched, post-launched" acrn:views="advanced">
-        <xs:documentation>Max number of virtual CLOS MASK</xs:documentation>
+        <xs:documentation>Number of virtual CLOS IDs that the VM gets when VM Virtual Cache Allocation Tech is selected, at least 1. The guest OS can divide the cache of the VM into up to this many groups. Each virtual CLOS uses one CLOS ID of the board.</xs:documentation>
       </xs:annotation>
       <xs:simpleType>
         <xs:annotation>

@@ -15,7 +15,7 @@
   },
   "clos_mask_overlaps_software_sram": {
     "checks": [
-      42
+      43
     ],
     "errors": [
       {
@@ -155,7 +155,7 @@
   },
   "more_memory_than_the_board": {
     "checks": [
-      44
+      45
     ],
     "errors": [
       {
@@ -208,7 +208,7 @@
   },
   "pci_device_in_two_vms": {
     "checks": [
-      43
+      44
     ],
     "errors": [
       {
@@ -283,7 +283,7 @@
       7,
       15,
       18,
-      40
+      41
     ],
     "errors": [
       {
@@ -422,7 +422,7 @@
   },
   "service_vm_lapic_passthrough": {
     "checks": [
-      39
+      40
     ],
     "errors": [
       {
@@ -464,7 +464,7 @@
   },
   "too_few_clos_ids": {
     "checks": [
-      41
+      42
     ],
     "errors": [
       {
@@ -569,6 +569,20 @@
         "paths": [
           "/acrn-config/hv/FEATURES/IVSHMEM/IVSHMEM_REGION/IVSHMEM_VMS/IVSHMEM_VM",
           "/acrn-config/hv/vuart_connections/vuart_connection/endpoint[2]"
+        ],
+        "severity": "error"
+      }
+    ]
+  },
+  "vcat_vm_without_virtual_clos": {
+    "checks": [
+      39
+    ],
+    "errors": [
+      {
+        "message": "VM \"POST_STD_VM1\" uses Virtual Cache Allocation Technology but is given no virtual CLOS. Set its Maximum virtual CLOS to the number of CLOS IDs the VM may use.",
+        "paths": [
+          "/acrn-config/vm[2]/virtual_cat_support"
         ],
         "severity": "error"
       }

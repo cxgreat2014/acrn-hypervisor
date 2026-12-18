@@ -174,6 +174,13 @@ def vm_vcat_without_hv_vcat(scenario, board):
     sub(vm(scenario, VM1), "virtual_cat_support", "y")
 
 
+def vcat_vm_without_virtual_clos(scenario, board):
+    scenario.find(".//RDT_ENABLED").text = "y"
+    scenario.find(".//VCAT_ENABLED").text = "y"
+    sub(vm(scenario, VM1), "virtual_cat_support", "y")
+    sub(vm(scenario, VM1), "virtual_cat_number", "0")
+
+
 def service_vm_lapic_passthrough(scenario, board):
     sub(vm(scenario, SERVICE_VM), "lapic_passthrough", "y")
 
@@ -336,6 +343,7 @@ CASES = [
     vcat_without_rdt,
     cdp_not_on_every_cache,
     vm_vcat_without_hv_vcat,
+    vcat_vm_without_virtual_clos,
     service_vm_lapic_passthrough,
     pre_rtvm_with_low_software_sram,
     too_few_clos_ids,

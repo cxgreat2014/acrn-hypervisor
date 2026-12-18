@@ -126,10 +126,14 @@ def merge_policy_list(policy_list):
     result_list = []
     for index,p in enumerate(policy_list):
         merged = False
-        for result in result_list:
-            if result.merge_policy(p):
-                merged = True
-                break;
+        # The CLOS IDs of a vCAT VM are its own: the guest reprograms them at
+        # runtime, so no other policy may share one, whichever of the two
+        # comes first.
+        if not isinstance(p, vCatPolicy):
+            for result in result_list:
+                if result.merge_policy(p):
+                    merged = True
+                    break;
         if not merged:
             result_list.append(p)
     return result_list
@@ -149,6 +153,14 @@ def vm_vcat_enable(scenario_etree, vm_name):
     virtual_cat_support = get_node(f"//vm[name = '{vm_name}']/virtual_cat_support/text()", scenario_etree)
     return (vcat_enable == "y") and (virtual_cat_support == "y")
 
+def vcat_clos_number(scenario_etree, vm_name):
+    """Number of CLOS IDs of a vCAT VM: one per virtual CLOS ID it is given."""
+    number = get_node(f"//vm[name = '{vm_name}']/virtual_cat_number/text()", scenario_etree)
+    try:
+        return max(int(number), 1)
+    except (TypeError, ValueError):
+        return 1
+
 def cdp_enable(scenario_etree):
     cdp_enable = get_node(f"//CDP_ENABLED/text()", scenario_etree)
     return cdp_enable == "y"
@@ -165,6 +177,7 @@ def get_policy_list(scenario_etree):
     policy_owner_list = gen_policy_owner_list(scenario_etree)
 
     result_list = []
+    vcat_vms = set()
     for policy_owner in policy_owner_list:
         dict_tmp = {}
         policy_list = scenario_etree.xpath(f"//POLICY[VM = '{policy_owner.vm_name}' and VCPU = '{policy_owner.vcpu}']")
@@ -176,7 +189,18 @@ def get_policy_list(scenario_etree):
             elif policy_owner.cache_type == "Data":
                 result_list.append(CdpPolicy(data_list, code_list, policy_owner))
         elif vm_vcat_enable(scenario_etree, policy_owner.vm_name):
-            result_list.append(vCatPolicy(policy_list, policy_owner))
+            # A vCAT VM is not allocated cache per vCPU. The first entry of
+            # the VM in a cache carries the cache ways of the whole VM
+            # (max_l2_pcbm/max_l3_pcbm), and the VM gets one CLOS ID for each
+            # of its virtual CLOS IDs, all of them starting with those ways.
+            # Further entries of the VM are ignored.
+            if policy_owner.vm_name in vcat_vms:
+                continue
+            vcat_vms.add(policy_owner.vm_name)
+            vm_policy_list = scenario_etree.xpath(f"//CACHE_ALLOCATION/POLICY[VM = '{policy_owner.vm_name}'][1]")
+            for vclos in range(vcat_clos_number(scenario_etree, policy_owner.vm_name)):
+                owner = policy_owner._replace(vcpu=vclos, cache_type="Unified")
+                result_list.append(vCatPolicy(vm_policy_list, owner))
         else:
             result_list.append(RdtPolicy(policy_list, policy_owner))
     result_list = merge_policy_list(result_list)

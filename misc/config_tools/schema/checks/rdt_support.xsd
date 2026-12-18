@@ -27,6 +27,13 @@
     </xs:annotation>
   </xs:assert>
 
+  <xs:assert test="every $vm in vm[virtual_cat_support = 'y'] satisfies
+                   not(.//VCAT_ENABLED = 'y') or number($vm/virtual_cat_number) >= 1">
+    <xs:annotation acrn:severity="error" acrn:report-on="$vm/virtual_cat_support">
+      <xs:documentation>VM "{$vm/name}" uses Virtual Cache Allocation Technology but is given no virtual CLOS. Set its Maximum virtual CLOS to the number of CLOS IDs the VM may use.</xs:documentation>
+    </xs:annotation>
+  </xs:assert>
+
   <xs:assert test="every $vm in .//vm satisfies $vm//load_order != 'SERVICE_VM' or count($vm//lapic_passthrough[text() = 'y']) = 0 or count(.//nested_virtualization_support[text() = 'y']) > 0">
     <xs:annotation acrn:severity="error" acrn:report-on="$vm//lapic_passthrough">
       <xs:documentation>The Service VM may not use LAPIC passthrough unless hypervisor Nested Virtualization is enabled.</xs:documentation>

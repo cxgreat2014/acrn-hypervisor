@@ -198,23 +198,24 @@
 
     <xsl:variable name="vm_id" select="@id" />
     <xsl:variable name="vm_name" select="name/text()" />
-    <xsl:choose>
-      <xsl:when test="acrn:is-vcat-enabled() and virtual_cat_support[text() = 'y']">
-        <xsl:value-of select="acrn:initializer('num_pclosids', concat(count(//vm[@id=$vm_id]/virtual_cat_number), 'U'))" />
-        <xsl:variable name="rdt_res_str" select="acrn:get-normalized-closinfo-rdt-res-str()" />
+    <!-- A vCAT VM has one pCLOSID for each of its virtual CLOS IDs (virtual_cat_number); the allocator lists them
+         like the per-vCPU pCLOSIDs of any other VM. -->
+    <xsl:value-of select="acrn:initializer('num_pclosids', concat(count(//allocation-data/acrn-config/vm[@id=$vm_id]/clos/vcpu_clos), 'U'))" />
+    <xsl:if test="acrn:is-vcat-enabled() and virtual_cat_support[text() = 'y']">
+      <!-- The first entry of the VM in a cache carries the cache ways of the whole VM. A VM without an entry at a
+           cache level owns no ways there; the field then keeps its zero default. -->
+      <xsl:variable name="rdt_res_str" select="acrn:get-normalized-closinfo-rdt-res-str()" />
+      <xsl:variable name="max_l2_pcbm" select="(//CACHE_ALLOCATION[CACHE_LEVEL='2']/POLICY[VM=$vm_name])[1]/CLOS_MASK" />
+      <xsl:variable name="max_l3_pcbm" select="(//CACHE_ALLOCATION[CACHE_LEVEL='3']/POLICY[VM=$vm_name])[1]/CLOS_MASK" />
 
-        <xsl:if test="contains($rdt_res_str, 'L2')">
-          <xsl:value-of select="acrn:initializer('max_l2_pcbm', //CACHE_ALLOCATION[CACHE_LEVEL='2']/POLICY[VM=$vm_name]/CLOS_MASK)" />
-        </xsl:if>
+      <xsl:if test="contains($rdt_res_str, 'L2') and $max_l2_pcbm">
+        <xsl:value-of select="acrn:initializer('max_l2_pcbm', $max_l2_pcbm)" />
+      </xsl:if>
 
-        <xsl:if test="contains($rdt_res_str, 'L3')">
-          <xsl:value-of select="acrn:initializer('max_l3_pcbm', //CACHE_ALLOCATION[CACHE_LEVEL='3']/POLICY[VM=$vm_name]/CLOS_MASK)" />
-        </xsl:if>
-      </xsl:when>
-      <xsl:otherwise>
-        <xsl:value-of select="acrn:initializer('num_pclosids', concat(count(//allocation-data/acrn-config/vm[@id=$vm_id]/clos/vcpu_clos), 'U'))" />
-      </xsl:otherwise>
-    </xsl:choose>
+      <xsl:if test="contains($rdt_res_str, 'L3') and $max_l3_pcbm">
+        <xsl:value-of select="acrn:initializer('max_l3_pcbm', $max_l3_pcbm)" />
+      </xsl:if>
+    </xsl:if>
 
     <xsl:value-of select="$endif" />
   </xsl:template>
