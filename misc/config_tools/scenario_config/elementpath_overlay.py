@@ -44,6 +44,10 @@ OPERATORS_MAP = {
 }
 
 def hex_to_int(value):
+    # elementpath 4 wraps an element argument in a node; the element itself
+    # carries the text.
+    if hasattr(value, 'elem'):
+        value = value.elem
     if hasattr(value, 'text'):
         value = value.text
     if isinstance(value, int):
@@ -74,13 +78,13 @@ def evaluate(self, context=None):
 def evaluate_bits_of(self, context=None):
     op = self.get_argument(context)
 
+    # Return a list: a generator would be reported as an opaque object where
+    # an error message embeds the result.
     try:
         value = hex_to_int(op)
-        for idx, bit in enumerate(reversed(bin(value)[2:])):
-            if bit == '1':
-                yield idx
     except TypeError as err:
         raise self.error('XPTY0004', err)
+    return [idx for idx, bit in enumerate(reversed(bin(value)[2:])) if bit == '1']
 
 @method(function('has', nargs=2))
 def evaluate_has_function(self, context=None):

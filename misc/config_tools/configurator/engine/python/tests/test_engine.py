@@ -415,6 +415,21 @@ class EngineOperationTests(unittest.TestCase):
             8, evaluate_number_of_clos_id_needed(FunctionArgument())
         )
 
+    def test_bitwise_functions_read_the_text_of_element_arguments(self):
+        # elementpath 4 hands element arguments over as node wrappers; the
+        # CLOS mask check passes CLOS_MASK and waymask elements this way.
+        import elementpath
+
+        root = etree.fromstring("<r><mask>0x3</mask><waymask>0x6</waymask></r>")
+
+        def select(expression):
+            return elementpath.select(
+                root, expression, parser=elementpath.XPath2Parser
+            )
+
+        self.assertEqual(2, select("bitwise-and(mask, waymask)"))
+        self.assertEqual([1, 2], select("bits-of(waymask)"))
+
     def test_generate_launch_script(self):
         result = json.loads(
             self.call(
