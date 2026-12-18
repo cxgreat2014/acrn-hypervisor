@@ -88,8 +88,16 @@ export function assignVmUids(
  *   it matches the alias of the VM that was just renamed;
  * - an empty VM name never blanks the stored display name, so a transient
  *   clear cannot destroy the reference.
+ *
+ * `lastNames` remembers the last non-empty name of each VM by uid. A reference
+ * that still shows that name is the VM's own, even when the VM has no name at
+ * the moment and another VM has the same name.
  */
-export function syncVmReferences(doc: ScenarioDoc, alias?: { name: string; uid: number }): void {
+export function syncVmReferences(
+  doc: ScenarioDoc,
+  alias?: { name: string; uid: number },
+  lastNames?: Record<number, string>
+): void {
   if (!Array.isArray(doc?.vm)) {
     return
   }
@@ -103,6 +111,10 @@ export function syncVmReferences(doc: ScenarioDoc, alias?: { name: string; uid: 
       byName.set(vm.name, vm)
     }
   }
+  // A reference shows the name its VM had when the references were last
+  // brought up to date; the VM may have been renamed or cleared since.
+  const showsOwnerName = (uid: number, name: unknown): boolean =>
+    byUid.has(uid) && (byUid.get(uid)!.name === name || (!!name && lastNames?.[uid] === name))
 
   for (const rule of VM_NAME_REFERENCES) {
     forEachReferenceEntry(doc, rule, (entry, nameKey) => {
@@ -112,7 +124,7 @@ export function syncVmReferences(doc: ScenarioDoc, alias?: { name: string; uid: 
       // A reference whose uid already names a VM with its stored name stays
       // put, even while another VM shares that name for a moment (VM2 typed
       // as VM1x passes through VM1) or is being renamed away from it.
-      const consistent = Number.isInteger(uid) && byUid.get(uid)?.name === currentName
+      const consistent = Number.isInteger(uid) && showsOwnerName(uid, currentName)
       if (!consistent && alias && alias.name && currentName === alias.name) {
         uid = alias.uid
       } else if (!consistent && named) {
@@ -133,6 +145,13 @@ export function syncVmReferences(doc: ScenarioDoc, alias?: { name: string; uid: 
         delete entry[VM_UID_KEY]
       }
     })
+  }
+  if (lastNames) {
+    for (const vm of doc.vm) {
+      if (vm.name && Number.isInteger(vm.uid)) {
+        lastNames[vm.uid] = vm.name
+      }
+    }
   }
 }
 
@@ -202,17 +221,28 @@ export function removeVmReferencesByUid(
       }
       return !Number.isInteger(entry[VM_UID_KEY]) && entry[nameKey] === vmName
     }
+    const regions = rule.pruneWhen === 'fewer-than-2-siblings' ? ivshmemRegions(doc, segments) : []
+    const membersBefore = new Map(regions.map((region) => [region, ivshmemMemberCount(region)]))
     removeReferences(doc, segments, 0, outerCollection, matches, rule)
     if (rule.pruneWhen === 'fewer-than-2-siblings') {
-      pruneIvshmemRegions(doc, segments)
+      // Only a region the VM was in can have become too small by its removal.
+      pruneIvshmemRegions(
+        doc,
+        segments,
+        (region) => ivshmemMemberCount(region) < (membersBefore.get(region) ?? 0)
+      )
     }
   }
 }
 
-function pruneIvshmemRegions(
+function ivshmemMemberCount(region: any): number {
+  return region?.IVSHMEM_VMS?.IVSHMEM_VM?.length ?? 0
+}
+
+function ivshmemRegionList(
   doc: ScenarioDoc,
   segments: ReturnType<typeof parseReferencePath>
-): void {
+): { container: any; key: string } | null {
   const outerCollection = segments.findIndex((segment) => segment.collection)
   let container: any = doc
   for (let index = 0; index < outerCollection; index++) {
@@ -220,10 +250,27 @@ function pruneIvshmemRegions(
   }
   const key = segments[outerCollection]?.key
   if (!container || !key || !Array.isArray(container[key])) {
+    return null
+  }
+  return { container, key }
+}
+
+function ivshmemRegions(doc: ScenarioDoc, segments: ReturnType<typeof parseReferencePath>): any[] {
+  const list = ivshmemRegionList(doc, segments)
+  return list ? list.container[list.key] : []
+}
+
+function pruneIvshmemRegions(
+  doc: ScenarioDoc,
+  segments: ReturnType<typeof parseReferencePath>,
+  lostMember: (region: any) => boolean
+): void {
+  const list = ivshmemRegionList(doc, segments)
+  if (!list) {
     return
   }
-  container[key] = container[key].filter(
-    (region: any) => (region?.IVSHMEM_VMS?.IVSHMEM_VM?.length ?? 0) >= 2
+  list.container[list.key] = list.container[list.key].filter(
+    (region: any) => !lostMember(region) || ivshmemMemberCount(region) >= 2
   )
 }
 

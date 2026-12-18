@@ -118,6 +118,8 @@ export const useScenarioStore = defineStore('scenario', {
     pendingLoads: 0,
     // Stable, non-serialized identity for the next newly created VM.
     nextVmUid: 1,
+    // The last non-empty name of each VM by uid; see syncVmReferences.
+    vmLastNames: {} as Record<number, string>,
   }),
   getters: {
     activeVm(state): ScenarioDoc | null {
@@ -166,6 +168,7 @@ export const useScenarioStore = defineStore('scenario', {
       this.dirty = false
       this.userEditRevision = 0
       this.nextVmUid = 1
+      this.vmLastNames = {}
       this.loadToken++
       this.revision++
     },
@@ -251,7 +254,8 @@ export const useScenarioStore = defineStore('scenario', {
         doc.vm = []
       }
       this.nextVmUid = assignVmUids(doc)
-      syncVmReferences(doc)
+      this.vmLastNames = {}
+      syncVmReferences(doc, undefined, this.vmLastNames)
       this.doc = doc
       this.activeVmId = -1
       this.dirty = false
@@ -390,7 +394,7 @@ export const useScenarioStore = defineStore('scenario', {
           return
         }
         this.doc.hv = ownCopy(data)
-        syncVmReferences(this.doc)
+        syncVmReferences(this.doc, undefined, this.vmLastNames)
       } else {
         const index = this.doc.vm.findIndex((vm: ScenarioDoc) => vm['@id'] === vmId)
         if (index === -1) {
@@ -413,7 +417,7 @@ export const useScenarioStore = defineStore('scenario', {
         this.doc.vm.splice(index, 1, updated)
         // References follow the uid, not the name. An empty name is a
         // transient edit state and never deletes or blanks them.
-        syncVmReferences(this.doc, { name: oldName, uid: updated.uid })
+        syncVmReferences(this.doc, { name: oldName, uid: updated.uid }, this.vmLastNames)
         if (updated.vm_type !== 'RTVM') {
           updated.cpu_affinity?.pcpu?.forEach((pcpu: ScenarioDoc) => {
             pcpu.real_time_vcpu = 'n'
@@ -459,7 +463,7 @@ export const useScenarioStore = defineStore('scenario', {
         }
         changed = vm.name !== newName
         vm.name = newName
-        syncVmReferences(this.doc, { name: oldName, uid: vm.uid })
+        syncVmReferences(this.doc, { name: oldName, uid: vm.uid }, this.vmLastNames)
       } else if (oldName && newName && oldName !== newName) {
         // Legacy documents that have no VM list/uid still get the old
         // name-based rewrite.
@@ -634,6 +638,14 @@ export const useScenarioStore = defineStore('scenario', {
               if (this.editsDuringSave !== editsDuringSave) {
                 throw new Error(STALE_SAVE_MESSAGE)
               }
+              // The identities below are found again by VM name. With two
+              // VMs of one name, or a VM without a name, that would hand the
+              // references of one VM to another. This save is refused for
+              // those names anyway, so keep the edited document as it is.
+              if (vmNameError) {
+                saveDocument = this.doc
+                return
+              }
               // populateDefaults returns a fresh document graph without
               // runtime uids. Keep the identity of VMs that survived the
               // round trip, then re-attach the reference sidecars. The check
@@ -648,7 +660,7 @@ export const useScenarioStore = defineStore('scenario', {
                 (vm: ScenarioDoc) => vm['@id'] === this.activeVmId
               )?.uid
               this.nextVmUid = assignVmUids(scenario, previousUidByName, this.nextVmUid)
-              syncVmReferences(scenario)
+              syncVmReferences(scenario, undefined, this.vmLastNames)
               this.doc = scenario
               if (Number.isInteger(activeUid)) {
                 const active = scenario.vm.find((vm: ScenarioDoc) => vm.uid === activeUid)

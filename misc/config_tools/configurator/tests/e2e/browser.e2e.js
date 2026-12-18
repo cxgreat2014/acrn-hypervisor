@@ -2431,8 +2431,9 @@ describe('Configurator browser workflow', {concurrency: false}, () => {
             'an invalid reference uid must be removed')
         assert.deepEqual(outcome.removedService, ['SVC', 'POST'])
         assert.deepEqual(outcome.remaining, ['PRE'])
-        assert.equal(outcome.prunedRegions, 1,
-            'the region with two remaining entries must survive pruning')
+        assert.equal(outcome.prunedRegions, 4,
+            'the region with two remaining entries survives, and so does every ' +
+            'region the removed VMs were not in')
         assert.equal(outcome.prunedConnections, 0)
         assert.equal(outcome.prunedPolicies, 0)
         assert.deepEqual(outcome.removedDefault, ['PRE'])
