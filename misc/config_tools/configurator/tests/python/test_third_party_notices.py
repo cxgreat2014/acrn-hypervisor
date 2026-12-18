@@ -73,6 +73,17 @@ class WheelComponentTests(unittest.TestCase):
                          [('xmltodict', '0.12.0', 'MIT')])
         self.assertEqual(components[0].texts, [('LICENSE', 'MIT text of xmltodict\n')])
 
+    def test_finds_the_wheels_shipped_in_the_pyodide_folder_too(self):
+        with tempfile.TemporaryDirectory() as directory:
+            third_party = Path(directory)
+            (third_party / 'pyodide').mkdir()
+            write_wheel(third_party / 'xmltodict-0.12.0-py2.py3-none-any.whl',
+                        'xmltodict', '0.12.0', 'MIT', {})
+            write_wheel(third_party / 'pyodide' / 'lxml-6.0.2-cp314-cp314-pyodide.whl',
+                        'lxml', '6.0.2', 'BSD-3-Clause', {})
+            components = notices.wheel_components(notices.bundled_wheels(third_party))
+        self.assertEqual(sorted(c.name for c in components), ['lxml', 'xmltodict'])
+
     def test_skips_the_project_wheels(self):
         with tempfile.TemporaryDirectory() as directory:
             wheel = Path(directory) / 'acrn_config_tools-3.0-py3-none-any.whl'

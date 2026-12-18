@@ -76,6 +76,11 @@ def rust_components(metadata):
     return sorted(components, key=lambda component: (component.name, component.version))
 
 
+def bundled_wheels(third_party):
+    """Every wheel that ships with the application, also those in the pyodide folder."""
+    return sorted(third_party.rglob('*.whl'))
+
+
 def wheel_components(paths):
     """Third-party wheels with their METADATA licence and dist-info licence files."""
     components = []
@@ -162,7 +167,7 @@ def collect():
                            if entry['name'].startswith('pyodide@'))
     schema_form = CONFIGURATOR_ROOT / 'third_party' / 'vue-json-schema-form'
     components = rust_components(metadata)
-    components += wheel_components(third_party.glob('*.whl'))
+    components += wheel_components(bundled_wheels(third_party))
     components.append(Component(
         'vue-json-schema-form', 'bundled copy', 'Apache-2.0',
         'https://github.com/lljj-x/vue-json-schema-form',
