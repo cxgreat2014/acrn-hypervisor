@@ -120,9 +120,9 @@ function getClosMask(
   type: PolicyType,
   maxLength: number
 ): string {
-  // A zero or missing virtual CLOS count must not produce "0xNaN", a mask of
-  // the wrong width or a RangeError; an empty mask is the only meaningful
-  // allocation in that case, for a new and for an existing policy alike.
+  // A cache without a usable capacity mask length must not produce "0xNaN"
+  // or a RangeError; an empty mask is the only meaningful allocation then,
+  // for a new and for an existing policy alike.
   if (!Number.isFinite(maxLength) || maxLength <= 0) {
     return '0x0'
   }
@@ -154,10 +154,23 @@ function regionIncludes(region: CatRegionView, pcpuId: CpuId): boolean {
   return region.processors.indexOf(pcpuId) !== -1
 }
 
+/**
+ * A VM that uses virtual CAT is not given cache per vCPU. It owns one block of
+ * cache ways and a number of CLOS IDs (its "Maximum virtual CLOS"), and
+ * divides the block among its vCPUs itself at runtime.
+ */
+function usesVirtualCat(vmConfig: VMConfig, switches: CatSwitches): boolean {
+  return switches.VCAT_ENABLED === 'y' && vmConfig.virtual_cat_support === 'y'
+}
+
 function getRTCoreData(input: CatInput, region: CatRegionView, switches: CatSwitches): Policy[] {
   const policies: Policy[] = []
   scenarioVms(input.doc).forEach((vmConfig) => {
-    if (vmConfig.vm_type === 'RTVM' && hasCPUAffinity(vmConfig)) {
+    if (
+      vmConfig.vm_type === 'RTVM' &&
+      hasCPUAffinity(vmConfig) &&
+      !usesVirtualCat(vmConfig, switches)
+    ) {
       vmConfig.cpu_affinity!.pcpu.forEach((pcpu, index) => {
         if (regionIncludes(region, pcpu.pcpu_id) && pcpu.real_time_vcpu === 'y') {
           const args = [region.id, region.level, vmConfig, index] as const
@@ -238,7 +251,7 @@ function getStandardData(
 ): Policy[] {
   let policies: Policy[] = []
   scenarioVms(input.doc).forEach((vmConfig) => {
-    if (hasCPUAffinity(vmConfig)) {
+    if (hasCPUAffinity(vmConfig) && !usesVirtualCat(vmConfig, switches)) {
       vmConfig.cpu_affinity!.pcpu.forEach((pcpu, index) => {
         if (
           regionIncludes(region, pcpu.pcpu_id) &&
@@ -263,24 +276,28 @@ function getStandardData(
 
 function getVCATData(input: CatInput, region: CatRegionView, switches: CatSwitches): Policy[] {
   const policies: Policy[] = []
-  if (switches.VCAT_ENABLED === 'y' && region.processors.indexOf(0) !== -1) {
-    scenarioVms(input.doc).forEach((vmConfig) => {
-      if (hasCPUAffinity(vmConfig) && vmConfig.virtual_cat_support === 'y') {
-        policies.push(
-          newPolicy(
-            input.doc,
-            region.id,
-            region.level,
-            vmConfig,
-            0,
-            'Unified',
-            // The schema default is 0, and the element may be absent.
-            Number(vmConfig.virtual_cat_number ?? 0)
-          )
+  scenarioVms(input.doc).forEach((vmConfig) => {
+    if (
+      usesVirtualCat(vmConfig, switches) &&
+      hasCPUAffinity(vmConfig) &&
+      vmConfig.cpu_affinity!.pcpu.some((pcpu) => regionIncludes(region, pcpu.pcpu_id))
+    ) {
+      // One entry for the whole VM: its block of cache ways, at the width of
+      // the cache like every other row. It is stored as the entry of vCPU 0,
+      // which is where the hypervisor configuration reads it from.
+      policies.push(
+        newPolicy(
+          input.doc,
+          region.id,
+          region.level,
+          vmConfig,
+          0,
+          'Unified',
+          region.capacity_mask_length
         )
-      }
-    })
-  }
+      )
+    }
+  })
   return _.sortBy(policies, ['VM'])
 }
 

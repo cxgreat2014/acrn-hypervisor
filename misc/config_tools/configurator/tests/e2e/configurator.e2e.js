@@ -1137,6 +1137,35 @@ async function catMasksFor(driver, vmName) {
     `, [vmName])
 }
 
+async function catRowsFor(driver, vmName) {
+    return driver.executeScript(`
+        const rows = [];
+        for (const leftTitle of document.querySelectorAll('.leftTitle')) {
+            const titles = Array.from(leftTitle.children).slice(1);
+            const uppers = Array.from(leftTitle.parentElement.querySelectorAll('.slider-handle-upper'));
+            const lowers = Array.from(leftTitle.parentElement.querySelectorAll('.slider-handle-lower'));
+            const chunks = leftTitle.parentElement.querySelectorAll('.chunkTitle').length;
+            let section = '';
+            titles.forEach((title, index) => {
+                const text = title.innerText;
+                if (text.includes('Real-time')) section = 'Real-time';
+                else if (text.includes('Standard')) section = 'Standard';
+                else if (text.includes('Virtual CAT')) section = 'Virtual CAT';
+                if (!text.includes(arguments[0])) return;
+                rows.push({
+                    section,
+                    range: [
+                        Number(lowers[index]?.getAttribute('aria-valuenow')),
+                        Number(uppers[index]?.getAttribute('aria-valuenow'))
+                    ],
+                    chunks
+                });
+            });
+        }
+        return rows;
+    `, [vmName])
+}
+
 async function markCatSlider(driver, section, vmName) {
     const marked = await driver.executeScript(`
         const leftTitles = Array.from(document.querySelectorAll('.leftTitle'));
@@ -3869,7 +3898,7 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
     test('edits Standard and Virtual CAT cache masks and persists them', async () => {
         const fixture = bundledFixtures.find(item =>
             item.board === 'adl-asrock' && item.scenario === 'shared')
-        await stageFixture(temporaryRoot, historyDirectory, fixture)
+        const workingFolder = await stageFixture(temporaryRoot, historyDirectory, fixture)
         await backToWelcome(driver)
         await openWorkingFolderWithSchema(driver)
         await mockNativeDialogs(driver, {confirm: true})
@@ -3877,9 +3906,8 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             await selectVMTab(driver, 'POST_STD_VM1')
             await driver.click(await driver.findElement('.aTab'))
             await clickCheckboxByText(driver, 'VM Virtual Cache Allocation Tech')
-            // A mask length that covers every cache capacity keeps the edited
-            // VCAT masks stable when the save pipeline rebuilds CACHE_REGION.
-            await setNamedFormValue(driver, 'Maximum virtual CLOS', 16)
+            // Each virtual CLOS takes one of the CLOS IDs of the Board.
+            await setNamedFormValue(driver, 'Maximum virtual CLOS', 2)
             await waitUntil(async () => (await currentScenarioData(driver)).vm
                 .find(vm => vm.name === 'POST_STD_VM1').virtual_cat_support === 'y', {
                 message: 'VM VCAT support to be enabled'
@@ -3918,10 +3946,20 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
                 `Changing the Standard CAT slider must change its mask ` +
                 `(before ${JSON.stringify(beforeStandard)}, ` +
                 `after ${JSON.stringify(afterStandard)})`)
+            // A VM that uses virtual CAT has one row for the whole VM, as
+            // wide as the cache, and none for its single vCPUs. The defaults
+            // applied above keep it off the chunks of the two real-time vCPUs.
+            assert.deepEqual(await catRowsFor(driver, 'POST_STD_VM1'),
+                [{section: 'Virtual CAT', range: [2, 10], chunks: 10}])
+            assert.ok((await driver.bodyText())
+                .includes('the row selects the cache chunks of the whole VM'))
             const beforeVcat = await catMasksFor(driver, 'POST_STD_VM1')
             await markCatSlider(driver, 'Virtual CAT', 'POST_STD_VM1')
             await nudgeMarkedCatSlider(driver)
             const afterVcat = await catMasksFor(driver, 'POST_STD_VM1')
+            assert.equal(afterVcat.length, 1, JSON.stringify(afterVcat))
+            assert.deepEqual(await catMasksFor(driver, 'POST_STD_VM2'), afterStandard,
+                'Changing the Virtual CAT slider must not change another row')
             assert.notDeepEqual(afterVcat, beforeVcat,
                 `Dragging the Virtual CAT slider must change its mask ` +
                 `(before ${JSON.stringify(beforeVcat)}, ` +
@@ -3929,6 +3967,12 @@ describe('Configurator native WebDriver workflow', {concurrency: false}, () => {
             const result = await saveScenario(driver)
             assert.ok(result.body?.includes('All files successfully saved'), JSON.stringify(result))
             await closeVisibleModal(driver)
+            const savedXML = await fs.readFile(path.join(workingFolder, 'scenario.xml'), 'utf8')
+            const savedPolicies = Array.from(savedXML.matchAll(
+                /<POLICY>\s*<VM>POST_STD_VM1<\/VM>\s*<VCPU>(\d+)<\/VCPU>\s*<TYPE>(\w+)<\/TYPE>\s*<CLOS_MASK>(\w+)<\/CLOS_MASK>/g
+            )).map(match => [match[1], match[2], '0x' + Number.parseInt(match[3], 16).toString(16)])
+            assert.deepEqual(savedPolicies, [['0', 'Unified', afterVcat[0]]],
+                'A VM that uses virtual CAT is saved as one entry')
             await backToWelcome(driver)
             await openWorkingFolderWithSchema(driver)
             const reloadedStandard = await catMasksFor(driver, 'POST_STD_VM2')

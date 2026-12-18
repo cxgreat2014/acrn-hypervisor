@@ -165,6 +165,10 @@
               Note: each chunk is
               {{ CACHE_ALLOCATION.cache_size / CACHE_ALLOCATION.capacity_mask_length / 1024 }}KB
             </div>
+            <div class="ps-2" v-if="CACHE_ALLOCATION.data.VCAT.length > 0">
+              Virtual CAT: the row selects the cache chunks of the whole VM. The VM divides them
+              among its vCPUs itself, into up to as many groups as its Maximum virtual CLOS.
+            </div>
           </div>
         </div>
       </div>
@@ -345,8 +349,11 @@ export default {
         )
       }
 
-      for (let policyIndex = 0; policyIndex < CACHE_REGION.data.Standard.length; policyIndex++) {
-        const policy = CACHE_REGION.data.Standard[policyIndex]
+      // A VM that uses virtual CAT shares the rest of the cache like the
+      // standard vCPUs do.
+      const sharing = CACHE_REGION.data.Standard.concat(CACHE_REGION.data.VCAT)
+      for (let policyIndex = 0; policyIndex < sharing.length; policyIndex++) {
+        const policy = sharing[policyIndex]
         this.setClosMask(
           CACHE_REGION,
           policy,

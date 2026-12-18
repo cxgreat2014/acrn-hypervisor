@@ -79,54 +79,114 @@ describe('domain CAT derivation', () => {
             ])
     })
 
-    it('uses a zero mask instead of 0xNaN when the virtual CLOS count is zero', () => {
-        const input = makeInput()
-        input.doc.hv!.FEATURES!.RDT = {
-            RDT_ENABLED: 'y', CDP_ENABLED: 'n', VCAT_ENABLED: 'y'
-        }
-        const vm = input.doc.vm!.find(candidate => candidate.name === 'post')!
-        vm.virtual_cat_support = 'y'
-        vm.virtual_cat_number = 0
-
-        const view = deriveCatView(input)!
-
-        const vcatPolicy = view.regions[0].data.VCAT.find(policy => policy.VM === 'post')
-        expect(vcatPolicy?.CLOS_MASK).toBe('0x0')
-    })
-
-    it.each([
-        ['zero', 0],
-        ['missing', undefined],
-    ])('keeps a zero mask for an existing vCAT policy when the virtual CLOS count is %s',
-        (_label, count) => {
+    describe('a VM that uses virtual CAT', () => {
+        function vcatInput(virtualClos: number | undefined = 4): CatInput {
             const input = makeInput()
             input.doc.hv!.FEATURES!.RDT = {
                 RDT_ENABLED: 'y', CDP_ENABLED: 'n', VCAT_ENABLED: 'y'
             }
             const vm = input.doc.vm!.find(candidate => candidate.name === 'post')!
             vm.virtual_cat_support = 'y'
-            if (count === undefined) {
-                delete vm.virtual_cat_number
-            } else {
-                vm.virtual_cat_number = count
+            if (virtualClos !== undefined) {
+                vm.virtual_cat_number = virtualClos
             }
-            const vcatMask = () => deriveCatView(input)!.regions[0].data.VCAT
-                .find(policy => policy.VM === 'post')?.CLOS_MASK
+            return input
+        }
+        const store = (input: CatInput, vcpu: number, mask: string) => {
+            input.doc.hv!.CACHE_REGION!.CACHE_ALLOCATION[0].POLICY
+                .push({VM: 'post', VCPU: vcpu, TYPE: 'Unified', CLOS_MASK: mask})
+        }
+        const rowsOf = (input: CatInput, group: 'RTCore' | 'Standard' | 'VCAT', region = 0) =>
+            deriveCatView(input)!.regions[region].data[group].filter(policy => policy.VM === 'post')
 
-            // The first save stores the derived policy; the next derivation
-            // then reads the mask back from that existing policy.
-            expect(vcatMask()).toBe('0x0')
-            input.doc.hv!.CACHE_REGION = buildCacheRegion(deriveCatView(input))!
-            expect(vcatMask()).toBe('0x0')
+        it.each([
+            ['four', 4],
+            ['zero', 0],
+            ['missing', undefined],
+        ])('has one row as wide as the cache when its virtual CLOS count is %s', (_label, count) => {
+            const input = vcatInput(count)
 
-            // A wide mask stored by another tool must not produce a wrong
-            // width or a RangeError either.
-            const policy = input.doc.hv!.CACHE_REGION!.CACHE_ALLOCATION[0].POLICY
-                .find(candidate => candidate.VM === 'post' && candidate.TYPE === 'Unified' &&
-                    candidate.VCPU === 0 && candidate.CLOS_MASK === '0x0')!
-            policy.CLOS_MASK = '0xffff'
-            expect(vcatMask()).toBe('0x0')
+            expect(rowsOf(input, 'VCAT')).toEqual([
+                {VM: 'post', VCPU: 0, TYPE: 'Unified', CLOS_MASK: '0xff'}
+            ])
         })
+
+        it.each([
+            ['zero', 0],
+            ['not a number', Number.NaN],
+        ])('has an empty mask in a cache whose capacity mask length is %s', (_label, length) => {
+            const input = vcatInput()
+            input.board.CAT_INFO[0].capacity_mask_length = length
+            expect(rowsOf(input, 'VCAT')[0].CLOS_MASK).toBe('0x0')
+
+            store(input, 0, '0xffff')
+            expect(rowsOf(input, 'VCAT')[0].CLOS_MASK).toBe('0x0')
+        })
+
+        it('shows the stored cache ways of the VM as they are', () => {
+            const input = vcatInput(4)
+            store(input, 0, '0xf0')
+
+            // The virtual CLOS count is not a width: these are the upper four
+            // of the eight ways, not the lower four.
+            expect(rowsOf(input, 'VCAT')[0].CLOS_MASK).toBe('0xf0')
+        })
+
+        it('has no row for a single vCPU', () => {
+            const input = vcatInput()
+
+            expect(rowsOf(input, 'Standard')).toEqual([])
+            expect(rowsOf(input, 'RTCore')).toEqual([])
+        })
+
+        it('has no row for a single vCPU when it is a real-time VM', () => {
+            const input = vcatInput()
+            const vm = input.doc.vm!.find(candidate => candidate.name === 'post')!
+            vm.vm_type = 'RTVM'
+            vm.cpu_affinity!.pcpu.forEach(pcpu => { pcpu.real_time_vcpu = 'y' })
+
+            expect(rowsOf(input, 'RTCore')).toEqual([])
+            expect(rowsOf(input, 'Standard')).toEqual([])
+            expect(rowsOf(input, 'VCAT')).toHaveLength(1)
+        })
+
+        it('is saved as one entry', () => {
+            const input = vcatInput()
+            // As earlier versions saved it: an entry for each vCPU and the
+            // first vCPU a second time.
+            store(input, 0, '0x0c')
+            store(input, 1, '0xff')
+            store(input, 0, '0xc')
+
+            const saved = buildCacheRegion(deriveCatView(input))!.CACHE_ALLOCATION[0].POLICY
+                .filter(policy => policy.VM === 'post')
+
+            expect(saved).toEqual([{VM: 'post', VCPU: 0, TYPE: 'Unified', CLOS_MASK: '0x0c'}])
+        })
+
+        it('has its row in every cache one of its CPUs uses, and in no other', () => {
+            const input = vcatInput()
+            const cpus = input.doc.vm!.find(candidate => candidate.name === 'post')!
+                .cpu_affinity!.pcpu.map(pcpu => pcpu.pcpu_id)
+            const others = [0, 1, 2, 3].filter(cpu => !cpus.includes(cpu))
+            expect(cpus).not.toContain(0)
+            input.board.CAT_INFO = [
+                {...input.board.CAT_INFO[0], id: '0x1', level: 2, processors: cpus},
+                {...input.board.CAT_INFO[0], id: '0x2', level: 2, processors: others},
+            ]
+
+            expect(rowsOf(input, 'VCAT', 0)).toHaveLength(1)
+            expect(rowsOf(input, 'VCAT', 1)).toEqual([])
+        })
+
+        it('keeps a row for each vCPU while hypervisor virtual CAT is off', () => {
+            const input = vcatInput()
+            input.doc.hv!.FEATURES!.RDT!.VCAT_ENABLED = 'n'
+
+            expect(rowsOf(input, 'VCAT')).toEqual([])
+            expect(rowsOf(input, 'Standard').map(policy => policy.VCPU)).toEqual([0, 1])
+        })
+    })
 
     it('returns RDT, CDP, and VCAT corrections without applying them', () => {
         const input = makeInput()

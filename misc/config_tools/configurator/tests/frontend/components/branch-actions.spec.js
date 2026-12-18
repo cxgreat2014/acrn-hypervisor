@@ -439,6 +439,26 @@ describe('CAT guard branches', () => {
         expect(context.scenarioStore.setClosMask).not.toHaveBeenCalled()
         expect(alert).toHaveBeenCalled()
     })
+
+    it('keeps a VM that uses virtual CAT off the real-time chunks in the CAT defaults', () => {
+        const setClosMask = vi.fn()
+        const region = {
+            data: {
+                RTCore: [{VM: 'RT', VCPU: 0}],
+                Standard: [{VM: 'STD', VCPU: 0}],
+                VCAT: [{VM: 'VCAT', VCPU: 0}]
+            },
+            capacity_mask_length: 8
+        }
+
+        CAT.methods.setDefaultClosMask.call({setClosMask}, region)
+
+        expect(setClosMask.mock.calls).toEqual([
+            [region, region.data.RTCore[0], '0x80'],
+            [region, region.data.Standard[0], '0x7f'],
+            [region, region.data.VCAT[0], '0x7f']
+        ])
+    })
 })
 
 describe('widget add and remove guards', () => {
